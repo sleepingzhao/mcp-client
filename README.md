@@ -68,4 +68,17 @@ python cli.py --call read_file --args-json '{"path": "README.md"}' \
 ## 说明
 
 - 基于官方 `mcp` Python SDK（新版 JSON-RPC 协议，2025-06-18 之后）。
-- Web 后端用独立 `asyncio` 事件循环在同一进程内串行驱动 async 的 MCP 会话（`run_async`）。
+- Web 后端用独立 `asyncio` 事件循环管理多个并发的 MCP 会话（`run_async`）。
+
+## 多服务调试
+
+使用官方 MCP Python SDK 2.3 至 2.x。SDK 依赖版本和 MCP 握手协商的协议版本是两个概念。可连接运行在独立环境中的旧服务。
+
+1. 在 Web 页填写不同连接名称，分别连接各服务。点击已有连接切换，同名连接会重启。可勾选掉线重连一次，页面每 15 秒检查当前连接。
+2. 点击工具填写表单。勾选可选参数才会发送。复杂联合类型或需要显式 null 时请直接使用 JSON。取消会停止客户端等待，不能保证远端副作用停止。
+3. 「历史与测试」可载入参数、重放、选择比较基准、保存响应作为用例。运行当前服务用例会真实调用服务并逐项比较响应。历史上限 60 条，历史和用例只在当前页面内存中，刷新后清空。
+4. 「服务能力」可查协议版本、读取 Resources 和执行 Prompts。「协议日志」可刷新查看最近 150 条握手、消息、进度和 stderr。单条截取 8192 字符。脱敏按常见字段和已知凭据匹配，无法保证覆盖业务文本，不要直接分享原始日志。
+
+接口可附加 ?server=连接名，默认 default。GET /api/servers 查看连接，POST /api/disconnect 断开。GET /api/trace 读取日志。POST /api/resources、/api/read、/api/prompts、/api/prompt 可操作资源与提示。POST /api/call 传 id 后可向 /api/cancel 发送相同 id 取消等待。连接超时 20 秒，调用超时 60 秒。最多同时维护 16 个连接。
+
+本工具面向可信的单人开发环境。连接可执行本机命令，配置可能含明文凭据并存储于服务端 saved_config.json。仅监听回环地址，不要对公网开放。运行 `python -m unittest discover -s tests -v` 可使用内置 stdio 测试服务验证连接。

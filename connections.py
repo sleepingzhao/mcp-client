@@ -1,0 +1,185 @@
+"""One event loop, one SDK context owner per transport."""
+
+import asyncio
+import atexit
+import threading
+import time
+
+from flask import Blueprint, request
+from mcp_client import McpClient
+from trace_log import Trace, redact
+
+api = Blueprint("connections", __name__)
+_loop = None
+_lock = threading.Lock()
+
+
+def run_async(coro):
+    global _loop
+    with _lock:
+        if _loop is None:
+            _loop = asyncio.new_event_loop()
+            threading.Thread(target=_loop.run_forever, daemon=True).start()
+    return asyncio.run_coroutine_threadsafe(coro, _loop).result()
+
+
+class Connection:
+    def __init__(self, config):
+        self.trace = Trace(config)
+        self.client = McpClient(config, self.trace)
+        self.ready = asyncio.Event()
+        self.stop = asyncio.Event()
+        self.error = ""
+        self.pending = {}
+        self.task = asyncio.create_task(self.own())
+
+    async def own(self):
+        try:
+            try:
+                await self.client.connect()
+                self.ready.set()
+                await self.stop.wait()
+            finally:
+                await self.client.close()
+        except (Exception, asyncio.CancelledError) as exc:
+            self.error = redact(str(exc) or "连接中断")
+        finally:
+            self.ready.set()
+
+    async def close(self):
+        for task in list(self.pending.values()):
+            task.cancel()
+        if not self.ready.is_set():
+            self.task.cancel()
+        self.stop.set()
+        await asyncio.gather(self.task, return_exceptions=True)
+
+
+class ConnectionManager:
+    def __init__(self):
+        self.items = {}
+        self.lock = asyncio.Lock()
+
+    async def connect(self, key, config):
+        async with self.lock:
+            await self.remove(key)
+            if len(self.items) >= 16:
+                raise ValueError("最多 16 个连接")
+            c = self.items[key] = Connection(config)
+        try:
+            await asyncio.wait_for(c.ready.wait(), 20)
+        except asyncio.TimeoutError:
+            await c.close()
+            raise ValueError("连接超时")
+        if c.task.done() or c.stop.is_set():
+            raise ValueError(c.error or "连接中断")
+        return c.client.info
+
+    async def remove(self, key):
+        c = self.items.pop(key, None)
+        if c:
+            await c.close()
+
+    async def disconnect(self, key):
+        async with self.lock:
+            await self.remove(key)
+
+    async def shutdown(self):
+        await asyncio.gather(*(self.remove(k) for k in list(self.items)))
+
+    async def execute(self, key, op, data):
+        c = self.items.get(key)
+        if op == "trace":
+            return dict(rows=c.trace.snapshot() if c else [])
+        if op == "status":
+            alive = bool(
+                c and not c.task.done() and (c.pending or await c.client.ping(3))
+            )
+            return dict(
+                connected=alive,
+                info=c.client.info if alive else {},
+                error=c.error if c else "",
+            )
+        if not c or c.task.done() or not c.client.session:
+            raise ValueError("未连接")
+        if op == "cancel":
+            task = c.pending.get(data.get("id"))
+            if not task:
+                raise ValueError("请求已结束")
+            task.cancel()
+            return {}
+        args = data.get("arguments", {})
+        if not isinstance(args, dict):
+            raise ValueError("arguments 必须是对象")
+        client = c.client
+        sid = data.get("id") or str(id(data))
+        if sid in c.pending:
+            raise ValueError("重复请求")
+
+        async def invoke():
+            if op == "tools":
+                return dict(tools=await client.list_tools())
+            if op == "call":
+                if not data.get("name"):
+                    raise ValueError("缺少工具名")
+                return dict(result=await client.call_tool(data["name"], args))
+            actions = {
+                "resources": lambda: client.session.list_resources(),
+                "read": lambda: client.session.read_resource(data["uri"]),
+                "prompts": lambda: client.session.list_prompts(),
+                "prompt": lambda: client.session.get_prompt(data["name"], args),
+            }
+            return dict(
+                result=(await actions[op]()).model_dump(
+                    mode="json", by_alias=True, exclude_none=True
+                )
+            )
+
+        task = c.pending[sid] = asyncio.create_task(invoke())
+        start = time.monotonic()
+        try:
+            return await asyncio.wait_for(task, 60)
+        except asyncio.CancelledError:
+            raise ValueError("已取消等待，服务端可能仍在执行")
+        except asyncio.TimeoutError:
+            raise ValueError("请求超时")
+        finally:
+            c.pending.pop(sid, None)
+            c.trace.add(op, dict(ms=round((time.monotonic() - start) * 1000)))
+
+
+manager = ConnectionManager()
+
+
+@atexit.register
+def cleanup():
+    if _loop and _loop.is_running():
+        run_async(manager.shutdown())
+
+
+@api.route("/api/<op>", methods=["GET", "POST"])
+def operation(op):
+    key = request.args.get("server", "default")
+    try:
+        if op not in (
+            "status",
+            "trace",
+            "tools",
+            "call",
+            "cancel",
+            "resources",
+            "read",
+            "prompts",
+            "prompt",
+        ):
+            return dict(ok=False, error="未知操作"), 404
+        if request.method == "GET" and op not in ("status", "trace"):
+            return dict(ok=False, error="需要 POST"), 405
+        data = request.get_json(silent=True)
+        if data is None and not request.data:
+            data = {}
+        if not isinstance(data, dict):
+            raise ValueError("需要 JSON 对象")
+        return dict(ok=True, **run_async(manager.execute(key, op, data)))
+    except Exception as e:
+        return dict(ok=False, error=redact(str(e))), 400

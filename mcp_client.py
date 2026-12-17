@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
+import os
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -22,23 +23,28 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
-
+from trace_log import Tap
 
 # ---------------------------------------------------------------------------
 # 配置
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class McpServerConfig:
     """MCP 服务器连接配置。三种方式任选其一。"""
 
     # --- stdio 方式 ---
-    command: Optional[str] = None      # 例如 "npx" / "uvx" / "python"
-    args: list[str] = field(default_factory=list)  # 例如 ["-y", "@modelcontextprotocol/server-filesystem", "."]
+    command: Optional[str] = None  # 例如 "npx" / "uvx" / "python"
+    args: list[str] = field(
+        default_factory=list
+    )  # 例如 ["-y", "@modelcontextprotocol/server-filesystem", "."]
     env: dict[str, str] = field(default_factory=dict)
 
     # --- SSE / HTTP 方式 ---
-    url: Optional[str] = None          # 例如 "https://example.com/mcp" 或 "http://localhost:8080/sse"
+    url: Optional[str] = (
+        None  # 例如 "https://example.com/mcp" 或 "http://localhost:8080/sse"
+    )
     # 连接类型: "sse" 或 "streamable_http" (新版 streamable HTTP transport)
     transport: str = "streamable_http"
     headers: dict[str, str] = field(default_factory=dict)  # 可选, 认证头等
@@ -48,10 +54,13 @@ class McpServerConfig:
 # 客户端封装
 # ---------------------------------------------------------------------------
 
+
 class McpClient:
     """封装 MCP 连接与 tools 的解析/执行。"""
 
-    def __init__(self, config: McpServerConfig):
+    def __init__(self, config: McpServerConfig, trace=None):
+        self.trace = trace
+        self.info = {}
         self.config = config
         self.session: Optional[ClientSession] = None
         self._read = None
@@ -74,8 +83,19 @@ class McpClient:
                 args=self.config.args,
                 env={**self.config.env} if self.config.env else None,
             )
+            options = {}
+            if self.trace:
+                r, w = os.pipe()
+                options["errlog"] = self._exit_stack.enter_context(os.fdopen(w, "w"))
+
+                def capture():
+                    with os.fdopen(r, errors="replace") as pipe:
+                        for line in iter(lambda: pipe.readline(8192), ""):
+                            self.trace.add("stderr", line.rstrip())
+
+                threading.Thread(target=capture, daemon=True).start()
             self._read, self._write = await self._exit_stack.enter_async_context(
-                stdio_client(params)
+                stdio_client(params, **options)
             )
         elif self.config.url:
             if self.config.transport == "sse":
@@ -88,16 +108,28 @@ class McpClient:
                 http_client = create_mcp_http_client(
                     headers=self.config.headers or None
                 )
-                self._read, self._write = await self._exit_stack.enter_async_context(
+                await self._exit_stack.enter_async_context(http_client)
+                (
+                    self._read,
+                    self._write,
+                    *_,
+                ) = await self._exit_stack.enter_async_context(
                     streamable_http_client(self.config.url, http_client=http_client)
                 )
         else:
             raise ValueError("必须配置 command (stdio) 或 url (http/sse) 之一")
 
+        if self.trace:
+            self._read, self._write = (
+                Tap(self._read, self.trace),
+                Tap(self._write, self.trace),
+            )
         self.session = await self._exit_stack.enter_async_context(
             ClientSession(self._read, self._write)
         )
-        await self.session.initialize()
+        self.info = (await self.session.initialize()).model_dump(
+            mode="json", by_alias=True, exclude_none=True
+        )
 
     async def close(self) -> None:
         """关闭连接。"""
@@ -114,11 +146,13 @@ class McpClient:
         result = await self.session.list_tools()
         tools = []
         for t in result.tools:
-            tools.append({
-                "name": t.name,
-                "description": t.description or "",
-                "input_schema": t.input_schema or {},
-            })
+            tools.append(
+                {
+                    "name": t.name,
+                    "description": t.description or "",
+                    "input_schema": t.input_schema or {},
+                }
+            )
         return tools
 
     def _schema_properties(self, tool: dict[str, Any]) -> dict[str, Any]:
@@ -142,7 +176,9 @@ class McpClient:
                 ptype = pschema.get("type", "any")
                 req = "必填" if pname in required else "可选"
                 desc = (pschema.get("description") or "").strip()
-                lines.append(f"  - {pname} ({ptype}, {req}){': ' + desc if desc else ''}")
+                lines.append(
+                    f"  - {pname} ({ptype}, {req}){': ' + desc if desc else ''}"
+                )
         else:
             lines.append("参数: 无")
         return "\n".join(lines)
@@ -152,26 +188,37 @@ class McpClient:
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """执行指定 tool, 返回结构化结果。"""
         self._ensure_connected()
-        result = await self.session.call_tool(name, arguments)
+
+        async def progress(value, total=None, message=None):
+            self.trace.add("progress", dict(value=value, total=total, message=message))
+
+        result = await self.session.call_tool(
+            name, arguments, progress_callback=progress if self.trace else None
+        )
 
         content_list = []
         for item in result.content:
             if item.type == "text":
                 content_list.append({"type": "text", "text": item.text})
             elif item.type == "image":
-                content_list.append({
-                    "type": "image",
-                    "mimeType": getattr(item, "mime_type", "image/png"),
-                    "data": getattr(item, "data", ""),
-                })
+                content_list.append(
+                    {
+                        "type": "image",
+                        "mimeType": getattr(item, "mime_type", "image/png"),
+                        "data": getattr(item, "data", ""),
+                    }
+                )
             elif item.type == "resource":
-                content_list.append({"type": "resource", "resource": str(getattr(item, "resource", ""))})
+                content_list.append(
+                    {"type": "resource", "resource": str(getattr(item, "resource", ""))}
+                )
             else:
                 content_list.append({"type": item.type, "data": str(item)})
 
         return {
             "isError": bool(result.is_error),
             "content": content_list,
+            "structuredContent": result.structured_content,
         }
 
     async def ping(self, timeout: float = 5.0) -> bool:
@@ -191,6 +238,7 @@ class McpClient:
 # ---------------------------------------------------------------------------
 # 便捷: 解析 arguments 字符串为 dict
 # ---------------------------------------------------------------------------
+
 
 def parse_args_json(text: str) -> dict[str, Any]:
     """把用户输入解析成 dict。依次尝试: JSON -> Python dict 字面量 -> key=value。
@@ -214,6 +262,7 @@ def parse_args_json(text: str) -> dict[str, Any]:
     # 2. Python dict 字面量 (容忍无引号的 key, ast 对无引号 key 也支持)
     try:
         import ast
+
         parsed = ast.literal_eval(text)
         if isinstance(parsed, dict):
             return {str(k): v for k, v in parsed.items()}

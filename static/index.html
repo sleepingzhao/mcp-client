@@ -130,6 +130,17 @@
   .err-text { color: var(--err); }
   .ok-text { color: var(--ok); }
   .hint { font-size: 12px; color: var(--muted); }
+
+  [hidden],.embedded .config,.embedded .dropdown,.embedded #serverControls {display:none!important}
+  .bar,header{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  #panel{width:min(900px,94vw);background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px}
+  #panel::backdrop{background:#060b18aa}
+  #panel .bar{margin-bottom:8px}
+  .field input[type=checkbox]{width:auto}
+  .nested{padding:8px 0 0 14px;border-left:2px solid var(--border)}
+  #servers button{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .activeServer{color:var(--ok);border-color:currentColor}
+  @media(max-width:680px){main{display:block;overflow:auto}.sidebar{width:100%}.content{padding:10px}}
 </style>
 </head>
 <body>
@@ -145,13 +156,22 @@
     </div>
   </div>
   <button class="icon-btn" id="btnTheme" onclick="toggleTheme()" title="切换明暗主题">🌙</button>
+  <button onclick="panel('history')">历史与测试</button>
+  <button onclick="panel('trace')">协议日志</button>
+  <button onclick="panel('info')">服务能力</button>
   <button id="btnRefresh" onclick="refreshTools()" disabled>刷新</button>
 </header>
 
 <div id="errorBanner" style="display:none"></div>
 
+<dialog id="panel"><div class="bar"><h3 id="panelTitle"></h3><div class="spacer"></div><button onclick="document.getElementById('panel').close()">关闭</button></div><div id="rows"></div></dialog>
 <main>
   <aside class="sidebar">
+    <div id="serverControls">
+      <div class="bar" id="servers"></div>
+      <div class="field"><label>连接名称 · 同名重连</label><input id="serverKey" value="default"></div>
+      <div class="bar"><button onclick="disconnect()">断开当前</button><label class="hint"><input type="checkbox" id="retry">掉线重连一次</label></div>
+    </div>
     <div class="config">
       <label>连接方式</label>
       <select id="mode" onchange="onModeChange()">
@@ -205,6 +225,7 @@ let currentTool = null;
 let currentProfileName = null;   // 当前正在使用的配置名
 
 async function api(path, opts) {
+  if(!path.startsWith('/api/profiles'))path+='?server='+encodeURIComponent(server);
   const res = await fetch(path, opts);
   const data = await res.json();
   return data;
@@ -276,6 +297,9 @@ async function connectMCP() {
     if (!cfg.url) { alert('请填写 URL'); return; }
   }
   const { mode, ...payload } = cfg;
+  server = byId("serverKey").value.trim() || "default";
+  const target = server;
+  clearTools();
 
   setStatus('connecting', '连接中...');
   setConnecting(true);
@@ -284,8 +308,10 @@ async function connectMCP() {
     const data = await api('/api/connect', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
     });
+    await servers();
+    if(server!==target)return;
     if (data.ok) {
-      setStatus('on', '已连接');
+      setStatus('on', '已连接 · '+server);
       await refreshTools();
     } else {
       setStatus('err', '连接失败');
@@ -473,6 +499,7 @@ async function addProfile() {
     await refreshProfiles();
     // 清空侧栏表单和已展示的 tools
     clearForm();
+    byId("serverKey").value=name;
     clearTools();
     // 打开管理面板, 焦点落在新配置名称上以便直接重命名
     document.getElementById('managePanel').style.display = 'flex';
@@ -528,6 +555,7 @@ async function renameConfig(oldName, newName) {
   if (data.ok) {
     if (currentProfileName === oldName) {
       currentProfileName = newName.trim();
+      byId("serverKey").value=currentProfileName;
     }
     await refreshProfiles();
   } else {
@@ -565,6 +593,7 @@ async function loadProfile(name) {
   }
   const cfg = data.profiles[name];
   currentProfileName = name;
+  byId("serverKey").value=name;
   applyConfig(cfg);
 
   const hasValid = cfg.mode === 'stdio'
@@ -586,7 +615,9 @@ async function loadProfile(name) {
 
 // ---------- Tools ----------
 async function refreshTools() {
+  const target=server;
   const data = await api('/api/tools', { method: 'POST' });
+  if(target!==server)return;
   if (!data.ok) {
     document.getElementById('toolCount').textContent = '加载失败: ' + data.error;
     return;
@@ -615,175 +646,6 @@ function selectTool(t) {
   renderDetail(t);
 }
 
-// 根据 JSON schema 渲染单个参数字段
-function renderField(name, schema, isReq) {
-  const type = schema.type || 'string';
-  const desc = schema.description || '';
-  const reqMark = isReq ? '<span class="req">必填</span>' : '可选';
-  const escName = escapeHtml(name);
-  const escDesc = escapeHtml(desc);
-
-  if (Array.isArray(schema.enum) && schema.enum.length) {
-    const opts = schema.enum.map(v =>
-      `<option value="${escapeHtml(String(v))}">${escapeHtml(String(v))}</option>`
-    ).join('');
-    return `<div class="field">
-      <label>${escName} <span class="hint">(${type}, ${reqMark})</span></label>
-      <select data-name="${escName}" data-type="${escapeHtml(type)}">${opts}</select>
-    </div>`;
-  }
-
-  if (type === 'boolean') {
-    const def = schema.default === true ? 'true' : (schema.default === false ? 'false' : 'true');
-    return `<div class="field">
-      <label>${escName} <span class="hint">(boolean, ${reqMark})</span></label>
-      <select data-name="${escName}" data-type="boolean">
-        <option value="true"${def === 'true' ? ' selected' : ''}>true</option>
-        <option value="false"${def === 'false' ? ' selected' : ''}>false</option>
-      </select>
-    </div>`;
-  }
-
-  if (type === 'number' || type === 'integer') {
-    const def = schema.default != null ? ` value="${escapeHtml(String(schema.default))}"` : '';
-    return `<div class="field">
-      <label>${escName} <span class="hint">(${type}, ${reqMark})</span></label>
-      <input type="number" step="${type === 'integer' ? '1' : 'any'}" data-name="${escName}" data-type="${escapeHtml(type)}" placeholder="${escDesc}"${def}>
-    </div>`;
-  }
-
-  if (type === 'array' || type === 'object') {
-    const itemsType = schema.items && schema.items.type ? schema.items.type : null;
-    const def = schema.default != null ? escapeHtml(JSON.stringify(schema.default)) : '';
-    const itemsAttr = itemsType ? ` data-items-type="${escapeHtml(itemsType)}"` : '';
-    return `<div class="field">
-      <label>${escName} <span class="hint">(${type}, ${reqMark})</span></label>
-      <textarea data-name="${escName}" data-type="${escapeHtml(type)}"${itemsAttr} rows="3" placeholder="${escDesc}">${def}</textarea>
-    </div>`;
-  }
-
-  const def = schema.default != null ? ` value="${escapeHtml(String(schema.default))}"` : '';
-  return `<div class="field">
-    <label>${escName} <span class="hint">(${type}, ${reqMark})</span></label>
-    <input data-name="${escName}" data-type="string" placeholder="${escDesc}"${def}>
-  </div>`;
-}
-
-// 根据类型把输入值转换为正确的 JS 类型
-function coerceValue(raw, type, itemsType) {
-  switch (type) {
-    case 'boolean':
-      return raw === 'true';
-    case 'number':
-      return Number(raw);
-    case 'integer':
-      return parseInt(raw, 10);
-    case 'array':
-      try {
-        return JSON.parse(raw);
-      } catch (e) {
-        return looseArray(raw, itemsType);
-      }
-    case 'object':
-      try {
-        return JSON.parse(raw);
-      } catch (e) {
-        throw new Error(`需为合法 JSON 对象, 例如 {"key": "value"} (当前: ${raw})`);
-      }
-    case 'string':
-    default:
-      return raw;
-  }
-}
-
-function looseArray(raw, itemsType) {
-  let s = raw.trim();
-  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
-  if (!s.trim()) return [];
-  return s.split(',').map(x => {
-    x = x.trim();
-    if ((x.startsWith('"') && x.endsWith('"')) || (x.startsWith("'") && x.endsWith("'"))) {
-      x = x.slice(1, -1);
-    }
-    if (itemsType === 'number') return Number(x);
-    if (itemsType === 'integer') return parseInt(x, 10);
-    if (itemsType === 'boolean') return x === 'true';
-    return x;
-  });
-}
-
-function renderDetail(t) {
-  const props = (t.input_schema && t.input_schema.properties) || {};
-  const required = new Set((t.input_schema && t.input_schema.required) || []);
-  let fieldsHtml = '';
-  for (const [name, schema] of Object.entries(props)) {
-    fieldsHtml += renderField(name, schema, required.has(name));
-  }
-  if (!fieldsHtml) {
-    fieldsHtml = '<div class="hint">该 tool 无参数</div>';
-  }
-  document.getElementById('content').innerHTML = `
-    <div class="card">
-      <h2>${escapeHtml(t.name)}</h2>
-      <p class="muted">${escapeHtml(t.description || '')}</p>
-    </div>
-    <div class="card">
-      <h2>参数</h2>
-      ${fieldsHtml}
-      <button class="primary" onclick="executeTool()">执行</button>
-    </div>
-    <div class="card">
-      <h2>结果</h2>
-      <pre class="result" id="result">（尚未执行）</pre>
-    </div>`;
-}
-
-async function executeTool() {
-  if (!currentTool) return;
-  const props = (currentTool.input_schema && currentTool.input_schema.properties) || {};
-  const required = new Set((currentTool.input_schema && currentTool.input_schema.required) || []);
-  const arguments_ = {};
-
-  const fields = document.querySelectorAll('[data-name]');
-  for (const el of fields) {
-    const name = el.getAttribute('data-name');
-    const type = el.getAttribute('data-type') || 'string';
-    const itemsType = el.getAttribute('data-items-type') || undefined;
-    const raw = el.value.trim();
-    if (raw === '') {
-      if (required.has(name)) {
-        document.getElementById('result').textContent = `错误: 必填参数 "${name}" 未填写`;
-        document.getElementById('result').className = 'result err-text';
-        return;
-      }
-      continue;
-    }
-    try {
-      arguments_[name] = coerceValue(raw, type, itemsType);
-    } catch (e) {
-      document.getElementById('result').textContent = `参数 "${name}" 错误: ${e.message}`;
-      document.getElementById('result').className = 'result err-text';
-      return;
-    }
-  }
-
-  const el = document.getElementById('result');
-  el.textContent = '执行中...';
-  el.className = 'result';
-  const data = await api('/api/call', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ name: currentTool.name, arguments: arguments_ })
-  });
-  if (!data.ok) {
-    el.textContent = '错误: ' + (data.error || '未知错误');
-    el.className = 'result err-text';
-    return;
-  }
-  const pretty = JSON.stringify(data.result, null, 2);
-  el.textContent = pretty;
-  el.className = 'result ' + (data.result.isError ? 'err-text' : '');
-}
-
 function setStatus(cls, text) {
   const b = document.getElementById('statusBadge');
   b.className = 'badge ' + cls;
@@ -801,6 +663,13 @@ async function init() {
   const savedTheme = localStorage.getItem('mcp_theme') || 'dark';
   applyTheme(savedTheme);
 
+  if(embedded){
+    document.body.classList.add('embedded');
+    await switchServer('default');
+    if(tools.length)selectTool(tools[0]);
+    return;
+  }
+  await servers();
   const data = await api('/api/profiles');
   if (data.ok && data.active) {
     currentProfileName = data.active;
@@ -818,7 +687,7 @@ async function init() {
     }
     const status = await api('/api/status');
     if (status.connected) {
-      setStatus('on', '已连接');
+      setStatus('on', '已连接 · '+server);
       await refreshTools();
     }
   }
@@ -835,7 +704,8 @@ document.addEventListener('click', (e) => {
   }
 });
 
-init();
 </script>
+<script src="/static/debug.js"></script>
+<script>init().catch(e=>showError("初始化失败",e.message))</script>
 </body>
 </html>
