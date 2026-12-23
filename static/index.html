@@ -821,16 +821,27 @@
       function renderToolList() {
         const el = document.getElementById("toolList");
         el.innerHTML = "";
-        tools.forEach((t) => {
-          const div = document.createElement("button");
-          div.className =
-            "tool-item" + (currentTool?.name === t.name ? " active" : "");
-          div.innerHTML =
-            icon("static") + "<span>" + escapeHtml(t.name) + "</span>";
-          div.title = t.description || t.name;
-          div.onclick = () => selectTool(t);
-          el.appendChild(div);
-        });
+        const groups = new Map();
+        for (const t of tools) {
+          const source = t.origin?.source || "";
+          if (!groups.has(source)) groups.set(source, []);
+          groups.get(source).push(t);
+        }
+        const mixed = groups.size > 1 || !groups.has("");
+        for (const [source, items] of groups) {
+          if (mixed)
+            el.append(element("div", source || "本地工具", "sourceHeading"));
+          items.forEach((t) => {
+            const div = document.createElement("button");
+            div.className =
+              "tool-item" + (currentTool?.name === t.name ? " active" : "");
+            div.innerHTML =
+              icon("static") + "<span>" + escapeHtml(t.name) + "</span>";
+            div.title = t.description || t.name;
+            div.onclick = () => selectTool(t);
+            el.appendChild(div);
+          });
+        }
       }
 
       function selectTool(t) {

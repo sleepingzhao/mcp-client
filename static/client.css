@@ -608,3 +608,16 @@
   padding: 24px;
   text-align: center;
 }
+.sourceHeading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--second);
+  margin: 14px 12px 4px;
+  overflow-wrap: anywhere;
+}
+.hero .heading .originLabel {
+  color: var(--blue);
+  font: 13px var(--mono);
+  margin-top: 7px;
+  overflow-wrap: anywhere;
+}

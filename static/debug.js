@@ -302,6 +302,14 @@ function renderDetail(t, initial, tab) {
   <div class="result codebox" id="result">尚未执行</div></section>`;
   byId("title").textContent = t.name;
   byId("description").textContent = t.description;
+  if (t.origin)
+    byId("description").after(
+      element(
+        "p",
+        "上游 · " + t.origin.source + " / " + t.origin.tool,
+        "originLabel",
+      ),
+    );
   const raw = byId("raw"),
     form = byId("form"),
     result = byId("result"),

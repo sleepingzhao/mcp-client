@@ -20,6 +20,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from mcp.types import PaginatedRequestParams
 from mcp import ClientSession, StdioServerParameters, stdio_client
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
@@ -168,16 +169,30 @@ class McpClient:
     async def list_tools(self) -> list[dict[str, Any]]:
         """列出并解析所有 tools, 返回便于展示的字典列表。"""
         self._ensure_connected()
-        result = await self.session.list_tools()
         tools = []
-        for t in result.tools:
-            tools.append(
-                {
+        params = None
+        cursors = set()
+        while True:
+            result = await self.session.list_tools(params=params)
+            for t in result.tools:
+                entry = {
                     "name": t.name,
                     "description": t.description or "",
                     "input_schema": t.input_schema or {},
                 }
-            )
+                origin = (t.meta or {}).get("mcp-generator.dev/origin")
+                if isinstance(origin, dict) and all(
+                    isinstance(origin.get(k), str) and 0 < len(origin[k]) <= 128
+                    for k in ("source", "tool")
+                ):
+                    entry["origin"] = {k: origin[k] for k in ("source", "tool")}
+                tools.append(entry)
+            if not result.next_cursor:
+                break
+            if result.next_cursor in cursors or len(cursors) >= 100:
+                raise ValueError("工具目录分页异常，请检查服务游标")
+            cursors.add(result.next_cursor)
+            params = PaginatedRequestParams(cursor=result.next_cursor)
         return tools
 
     def _schema_properties(self, tool: dict[str, Any]) -> dict[str, Any]:

@@ -31,7 +31,8 @@ function syncTabs(scope) {
     tools.some(
       (t) =>
         t.name === tab.tool.name &&
-        pretty(t.input_schema) === pretty(tab.tool.input_schema),
+        pretty(t.input_schema) === pretty(tab.tool.input_schema) &&
+        pretty(t.origin) === pretty(tab.tool.origin),
     ),
   );
   const selected = workspace.tabs.includes(workspace.active)
@@ -123,8 +124,8 @@ installFinder(() => [
     : []),
   ...tools.map((t) => ({
     label: t.name,
-    keywords: t.description,
-    detail: "工具",
+    keywords: [t.description, t.origin?.source, t.origin?.tool].join(" "),
+    detail: t.origin?.source || "工具",
     kind: "static",
     run: () => openTab(t),
   })),
@@ -169,7 +170,7 @@ installFinder(() => [
 function diagnosis(row) {
   const message = String(payload(row.result) ?? "");
   const marker = message.match(
-    /\[(HTTP|ENV|NETWORK|PARAM|PLACEHOLDER|RESPONSE|SQL)\]\s+(.+)/,
+    /\[(HTTP|ENV|NETWORK|PARAM|PLACEHOLDER|RESPONSE|SQL|PROXY)\]\s+(.+)/,
   );
   const detail = marker?.[2];
   if (row.kind === "local") return ["参数有误 · 未发送", message];
@@ -180,6 +181,7 @@ function diagnosis(row) {
     ];
   if (row.kind === "cancel")
     return ["已取消等待", "服务端可能仍在执行，请先确认处理状态。"];
+  if (marker?.[1] === "PROXY") return ["上游 MCP 服务异常", detail, "proxy"];
   if (marker?.[1] === "SQL") return ["数据库查询未完成", detail, "sql"];
   if (marker?.[1] === "RESPONSE")
     return ["响应处理失败", detail, "response_path"];
