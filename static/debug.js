@@ -30,13 +30,19 @@ async function servers() {
   if (embedded) return;
   const data = await api("/api/servers");
   byId("servers").replaceChildren(
-    ...data.servers.map((s) =>
-      button(
-        (s.connected ? "● " : "○ ") + s.name,
+    ...data.servers.map((s) => {
+      const b = button(
+        "",
         () => switchServer(s.name),
-        s.name === server ? "activeServer" : "",
-      ),
-    ),
+        s.name === server ? "active" : "",
+      );
+      b.dataset.name = s.name;
+      b.append(
+        element("i", null, s.connected ? "dot live" : "dot"),
+        element("span", s.name),
+      );
+      return b;
+    }),
   );
 }
 async function switchServer(name) {
@@ -273,8 +279,13 @@ async function invoke(name, args, id, scope) {
 }
 function renderDetail(t, initial) {
   const schema = t.input_schema || {};
-  byId("content").innerHTML =
-    '<div class="card"><h2 id="title"></h2><p id="description" class="muted"></p><div class="bar" id="modeBar"></div></div><div class="card"><div id="form"></div><div class="field"><textarea id="raw" rows="10" hidden></textarea></div><div class="bar" id="runBar"></div></div><div class="card"><div id="summary" class="bar"></div><pre class="result" id="result">尚未执行</pre></div>';
+  byId("content").innerHTML = `
+  <div class="hero"><span class="emblem">${icon("static")}</span><div class="heading"><h2 id="title"></h2><p id="description"></p></div></div>
+  <section class="block"><div class="section-title"><h2>输入参数</h2><div id="modeBar"></div></div>
+  <div id="form"></div><textarea aria-label="JSON 参数" id="raw" rows="7" hidden></textarea>
+  <div class="bar" id="runBar"></div></section>
+  <section class="block output"><div class="section-title"><h2>执行结果</h2><div id="summary" class="bar"></div><button id="copyResult" class="icon" aria-label="复制结果" title="复制结果">${icon("copy")}</button></div>
+  <pre class="result" id="result">尚未执行</pre></section>`;
   byId("title").textContent = t.name;
   byId("description").textContent = t.description;
   const raw = byId("raw"),
@@ -293,6 +304,7 @@ function renderDetail(t, initial) {
     read = (partial) => ({ ...extra, ...get(partial) });
   }
   draw(initial || {});
+  if (!form.childElementCount) form.append(element("p", "无需参数", "muted"));
   const parse = () => {
     const v = JSON.parse(raw.value);
     if (!v || Array.isArray(v) || typeof v !== "object")
@@ -314,8 +326,17 @@ function renderDetail(t, initial) {
       }
     }),
     button("JSON", json),
-    button("复制结果", () => navigator.clipboard.writeText(result.textContent)),
   );
+  const copy = byId("copyResult");
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(result.textContent);
+      copy.textContent = "已复制";
+      setTimeout(() => (copy.innerHTML = icon("copy")), 1200);
+    } catch {
+      getSelection().selectAllChildren(result);
+    }
+  };
   if (initial) {
     json();
     raw.value = pretty(initial);
@@ -337,13 +358,16 @@ function renderDetail(t, initial) {
       id = crypto.randomUUID();
       execute.disabled = true;
       cancel.disabled = false;
+      summary.replaceChildren();
+      result.className = "result";
       result.textContent = "执行中…";
       try {
         const row = await invoke(t.name, args, id);
         summary.textContent =
           (row.failed ? "失败" : "成功") + " · " + row.ms + " ms";
-        result.textContent = pretty(payload(row.result));
-        byId("saveSnapshot")?.remove();
+        const payloadText = pretty(payload(row.result)) ?? "";
+        result.innerHTML = tintJSON(payloadText);
+
         if (row.scope) {
           const save = button("保存为用例", () => saveSnapshot(mask(row)));
           save.id = "saveSnapshot";
@@ -357,6 +381,7 @@ function renderDetail(t, initial) {
     },
     "primary",
   );
+  execute.insertAdjacentHTML("afterbegin", icon("play"));
   byId("runBar").append(execute, cancel);
 }
 function replay(row) {
@@ -369,17 +394,25 @@ async function panel(mode) {
   root.replaceChildren();
   byId("panelTitle").textContent = {
     trace: "协议日志",
-    history: "调用历史 · 当前页面",
+    history: "调用历史",
     library: "本地用例库",
     save: "保存回归用例",
     info: "服务能力",
   }[mode];
+  dismissRail();
   if (!modal.open) modal.showModal();
   const show = (v) =>
     root.append(
       element("pre", typeof v === "string" ? v : pretty(v), "result"),
     );
-  if (mode === "library") return library(root);
+  if (mode === "library") {
+    try {
+      await library(root);
+    } catch (error) {
+      root.textContent = error.message;
+    }
+    return;
+  }
   if (mode === "save") return;
   if (mode === "trace") {
     root.append(button("刷新", () => panel(mode)));

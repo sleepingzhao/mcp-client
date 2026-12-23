@@ -1,0 +1,345 @@
+:root {
+  --ok: var(--green);
+  --muted: var(--second);
+  --err: var(--red);
+}
+.mark {
+  background: linear-gradient(150deg, #7abfff, #397cff 45%, #6253dd);
+}
+.mark .ico {
+  stroke-width: 2;
+}
+.rail .tool-item .ico,
+.rail .nav[data-i="signal"] .ico {
+  color: var(--blue);
+}
+.rail .nav[data-i="cases"] .ico {
+  color: var(--green);
+}
+.rail .nav[data-i="history"] .ico {
+  color: var(--purple);
+}
+.dot,
+.badge:before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sub);
+  content: "";
+  flex: none;
+}
+.live,
+.on:before {
+  background: #28be65;
+}
+.err:before {
+  background: var(--red);
+}
+.connecting:before {
+  background: #f5ad24;
+}
+#servers .dot {
+  margin-inline: 5px;
+}
+#servers button span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.badge:before {
+  margin-right: 9px;
+  vertical-align: 2px;
+}
+#content:has(.welcome) {
+  height: 100%;
+  display: grid;
+  align-items: center;
+  padding-block: 20px 9vh;
+}
+.welcome {
+  text-align: center;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+}
+.welcome .art {
+  width: 214px;
+  margin-bottom: 19px;
+}
+.welcome h2 {
+  font-size: 31px;
+  letter-spacing: -1px;
+}
+.welcome p {
+  font-size: 15px;
+  color: var(--second);
+  margin: 12px 0 28px;
+}
+.welcome .primary {
+  font-size: 15px;
+  min-width: 158px;
+  padding: 12px 22px;
+}
+.welcome .link {
+  margin-top: 11px;
+}
+#connection details {
+  margin: 12px 0;
+}
+#connection details summary,
+.snapshot summary {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--second);
+}
+#connection details textarea {
+  margin-top: 10px;
+}
+#connectionError:empty {
+  display: none;
+}
+#connectionError,
+#errorBanner {
+  word-break: break-word;
+}
+#errorBanner {
+  padding: 10px 26px;
+  font-size: 13px;
+  color: var(--red);
+  background: var(--soft);
+}
+.manage-item {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+}
+.manage-item button {
+  padding: 7px;
+}
+.manage-item .mname {
+  flex: 1;
+  text-align: left;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.manage-item.active .mname,
+.cur-mark {
+  color: var(--blue);
+}
+.mname-edit {
+  flex: 1;
+}
+#modeBar {
+  background: var(--hover);
+  padding: 3px;
+  display: flex;
+  border-radius: 10px;
+}
+#modeBar button {
+  padding: 5px 19px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--second);
+}
+.block:has(#raw[hidden]) #modeBar button:first-child,
+.block:has(#form[hidden]) #modeBar button:last-child {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 4px #0002;
+}
+#form .field label {
+  color: var(--second);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#form input:not([type="checkbox"]),
+#form select,
+#raw,
+#form textarea {
+  padding: 14px 16px;
+  border-radius: 12px;
+}
+#form input:focus,
+#form textarea:focus,
+#raw:focus {
+  outline: 2px solid var(--accent);
+}
+#form input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+#raw,
+#form textarea {
+  font: 14px/1.65 var(--mono);
+}
+#form .nested {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+  border-left: 2px solid var(--selection);
+}
+.nested > div {
+  margin: 12px 0;
+}
+.nested button {
+  background: var(--soft);
+  font-size: 13px;
+}
+.nested > button {
+  color: var(--blue);
+}
+#runBar {
+  margin-top: 20px;
+}
+#runBar .primary {
+  font-size: 14px;
+  min-width: 104px;
+}
+#runBar .primary .ico {
+  width: 16px;
+  fill: currentColor;
+}
+#runBar button:disabled:not(.primary) {
+  display: none;
+}
+.output {
+  border-top: 1px solid var(--line);
+  padding-top: 28px;
+}
+.output .section-title {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#summary {
+  margin-left: auto;
+  color: var(--green);
+  font-size: 13px;
+}
+#summary button {
+  color: var(--blue);
+}
+.output:has(.err-text) #summary {
+  color: var(--red);
+}
+#result {
+  min-height: 122px;
+}
+.output:has(#summary:empty) #result {
+  color: var(--sub);
+  display: grid;
+  place-items: center;
+  font-family: inherit;
+}
+.output:has(#summary:empty) #copyResult {
+  display: none;
+}
+#panel {
+  width: min(860px, 94vw);
+  padding: 27px 30px;
+}
+#panel .result {
+  max-height: 40vh;
+  margin-block: 15px;
+}
+#panel .bar {
+  gap: 5px;
+}
+#panel button:not(.primary) {
+  color: var(--blue);
+}
+#panel .bar strong {
+  margin-right: auto;
+}
+#panel #suite {
+  width: auto;
+  max-width: 100%;
+  padding: 9px 13px;
+}
+#rows {
+  overflow-wrap: anywhere;
+}
+.suiteReport {
+  font-size: 13px;
+  margin: 20px 0;
+  color: var(--second);
+}
+.snapshot {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.snapshot summary {
+  margin-top: 8px;
+}
+.verdict {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--second);
+}
+.changeLine {
+  display: flex;
+  gap: 16px;
+  padding: 10px 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  margin: 6px 0;
+  flex-wrap: wrap;
+}
+.changeLine strong,
+.err-text {
+  color: var(--red);
+}
+.ok-text {
+  color: var(--green);
+}
+.embedded #serverControls,
+.embedded .toolbar .actions {
+  display: none;
+}
+.embedded {
+  --width: 210px;
+}
+.embedded .sheet {
+  padding-block: 30px;
+}
+.embedded .hero h2 {
+  font-size: 26px;
+}
+.embedded .block {
+  margin-top: 26px;
+}
+.embedded .brand,
+.embedded .toolbar {
+  height: 56px;
+}
+.embedded .brand {
+  padding-inline: 0;
+}
+@media (max-width: 760px) {
+  .toolbar .actions button .ico {
+    display: none;
+  }
+  .welcome h2 {
+    font-size: 26px;
+  }
+  #panel {
+    padding: 20px;
+  }
+  #summary {
+    gap: 0;
+  }
+  .output .section-title {
+    gap: 4px;
+  }
+  #summary button {
+    padding-inline: 6px;
+  }
+  .embedded {
+    --width: 245px;
+  }
+  .hero .heading {
+    max-width: calc(100% - 64px);
+  }
+}
