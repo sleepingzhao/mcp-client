@@ -169,7 +169,7 @@ installFinder(() => [
 function diagnosis(row) {
   const message = String(payload(row.result) ?? "");
   const marker = message.match(
-    /\[(HTTP|ENV|NETWORK|PARAM|PLACEHOLDER|RESPONSE)\]\s+(.+)/,
+    /\[(HTTP|ENV|NETWORK|PARAM|PLACEHOLDER|RESPONSE|SQL)\]\s+(.+)/,
   );
   const detail = marker?.[2];
   if (row.kind === "local") return ["参数有误 · 未发送", message];
@@ -180,11 +180,12 @@ function diagnosis(row) {
     ];
   if (row.kind === "cancel")
     return ["已取消等待", "服务端可能仍在执行，请先确认处理状态。"];
+  if (marker?.[1] === "SQL") return ["数据库查询未完成", detail, "sql"];
   if (marker?.[1] === "RESPONSE")
     return ["响应处理失败", detail, "response_path"];
   if (marker?.[1] === "ENV")
     return [
-      "缺少环境变量 · 未发送 HTTP 请求",
+      "缺少环境变量 · 未执行请求",
       "请为当前环境设置 " +
         (embedded && parent !== window
           ? "MCP_" + parent.document.getElementById("client").dataset.env + "_"
@@ -321,11 +322,12 @@ function createViewer(root, copy, tool) {
   search.placeholder = "搜索字段或值";
   search.setAttribute("aria-label", search.placeholder);
   notice.setAttribute("role", "status");
-  let raw, tree, original, expanded, timer, focus;
+  let raw, tree, original, expanded, timer, focus, tableMode, page;
   const picked = element("div", null, "picked");
   const selectedPath = element("code");
   const zoom = button("只看此处", () => {
     focus = focus ? null : selection;
+    page = 0;
     search.value = "";
     draw();
   });
@@ -367,11 +369,19 @@ function createViewer(root, copy, tool) {
     );
     write(path, true);
   }
+  const table = button("表格", () => {
+    tableMode = true;
+    raw = false;
+    page = 0;
+    draw();
+  });
   const view = button("树形", () => {
+    tableMode = false;
     raw = false;
     draw();
   });
   const source = button("原始", () => {
+    tableMode = false;
     raw = true;
     draw();
   });
@@ -383,7 +393,7 @@ function createViewer(root, copy, tool) {
     fold.textContent = open ? "全部折叠" : "全部展开";
   });
   const modes = element("div", null, "viewModes");
-  modes.append(view, source);
+  modes.append(view, table, source);
   bar.append(modes, search, fold);
   bar.hidden = true;
   root.before(bar, picked);
@@ -404,13 +414,33 @@ function createViewer(root, copy, tool) {
   copy.onclick = () =>
     write(raw ? original : pretty(focus ? focus.value : tree));
   function draw() {
-    view.setAttribute("aria-pressed", String(!raw));
+    const data = recordsFor(focus ? focus.value : tree);
+    if (!data) tableMode = false;
+    table.hidden = !data;
+    table.setAttribute("aria-pressed", String(tableMode));
+    view.setAttribute("aria-pressed", String(!raw && !tableMode));
     source.setAttribute("aria-pressed", String(raw));
-    search.hidden = fold.hidden = raw;
+    search.hidden = raw;
+    fold.hidden = raw || tableMode;
     picked.hidden = raw || !selection;
     zoom.textContent = focus ? "完整结果" : "只看此处";
     root.replaceChildren();
     root.scrollTop = 0;
+    root.classList.toggle("tableResult", tableMode);
+    if (tableMode) {
+      drawTable(
+        root,
+        data,
+        search.value,
+        page,
+        (n) => {
+          page = n;
+          draw();
+        },
+        tool.name,
+      );
+      return;
+    }
     if (raw) {
       const pre = element("pre");
       if (original.length < 100000) pre.innerHTML = tintJSON(original);
@@ -449,7 +479,10 @@ function createViewer(root, copy, tool) {
     },
     true,
   );
-  search.oninput = draw;
+  search.oninput = () => {
+    page = 0;
+    draw();
+  };
   function reset() {
     picked.hidden = true;
     focus = selection = null;
@@ -459,7 +492,8 @@ function createViewer(root, copy, tool) {
     notice.textContent = search.value = "";
     clearTimeout(timer);
     tree = original = expanded = undefined;
-    raw = false;
+    raw = tableMode = false;
+    page = 0;
   }
   function show(row, rawResult) {
     reset();
@@ -501,8 +535,10 @@ function createViewer(root, copy, tool) {
     }
     tree = row.result?.structuredContent ?? payload(row.result);
     bar.hidden = copy.hidden = false;
-    raw = original.length > 500000;
-    view.disabled = raw;
+    const model = recordsFor(tree);
+    view.disabled = original.length > 500000;
+    tableMode = !!model && (model.declared || view.disabled);
+    raw = view.disabled && !tableMode;
     if (raw) notice.textContent = "结果较大，已切换到原始视图";
     draw();
   }

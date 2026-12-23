@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcp-client-kit"
-version = "5.2.0"
+version = "5.3.0"
 description = "Local MCP debugger with standalone web, CLI and Flask integration"
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
