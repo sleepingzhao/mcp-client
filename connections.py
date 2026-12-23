@@ -10,10 +10,12 @@ import time
 from flask import Blueprint, current_app, g, request
 
 if __package__:
+    from .background import BackgroundCalls
     from .case_store import case_storage
     from .mcp_client import McpClient
     from .trace_log import Trace, redact
 else:
+    from background import BackgroundCalls
     from case_store import case_storage
     from mcp_client import McpClient
     from trace_log import Trace, redact
@@ -44,6 +46,7 @@ class Connection:
         self.stop = asyncio.Event()
         self.error = ""
         self.pending = {}
+        self.background = BackgroundCalls(self.client)
         self.task = asyncio.create_task(self.own())
 
     async def own(self):
@@ -53,6 +56,7 @@ class Connection:
                 self.ready.set()
                 await self.stop.wait()
             finally:
+                await self.background.close()
                 await self.client.close()
         except (Exception, asyncio.CancelledError) as exc:
             self.error = self.trace.scrub(redact(str(exc) or "连接中断"))
@@ -62,6 +66,7 @@ class Connection:
     async def close(self):
         for task in list(self.pending.values()):
             task.cancel()
+        await self.background.close()
         if not self.ready.is_set():
             self.task.cancel()
         self.stop.set()
@@ -106,7 +111,9 @@ class ConnectionManager:
             return dict(rows=c.trace.snapshot() if c else [])
         if op == "status":
             alive = bool(
-                c and not c.task.done() and (c.pending or await c.client.ping(3))
+                c
+                and not c.task.done()
+                and (c.pending or c.background.busy or await c.client.ping(3))
             )
             return dict(
                 connected=alive,
@@ -123,6 +130,8 @@ class ConnectionManager:
             return {}
         if data.get("scope") and data["scope"] != c.scope:
             raise ValueError("目标服务已变化，请重新加载")
+        if op == "jobs" or op.startswith("job-"):
+            return dict(scope=c.scope, **await c.background.execute(op, data))
         args = data.get("arguments", {})
         if not isinstance(args, dict):
             raise ValueError("arguments 必须是对象")
@@ -196,6 +205,11 @@ def operation(op):
             "tools",
             "call",
             "cancel",
+            "job-start",
+            "jobs",
+            "job-cancel",
+            "job-clear",
+            "job-result",
             "resources",
             "read",
             "prompts",

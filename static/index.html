@@ -71,6 +71,9 @@
         <div id="toolList"></div>
       </section>
       <div class="section-title">调试</div>
+      <button class="nav" id="jobsBtn" data-i="tasks" onclick="showJobs()">
+        后台任务<span id="jobsBadge" hidden></span>
+      </button>
       <button class="nav" data-i="history" onclick="panel('history')">
         调用历史
       </button>
@@ -305,6 +308,18 @@
           新增配置
         </button>
       </div>
+    </dialog>
+    <dialog id="jobPanel">
+      <div class="card-title">
+        <h3>后台任务</h3>
+        <button data-close>关闭</button>
+      </div>
+      <div class="bar jobToolbar">
+        <span id="jobSummary" class="muted"></span
+        ><button class="link" id="clearJobs">清除已结束</button>
+      </div>
+      <div id="jobList"></div>
+      <p id="jobNotice" role="status" class="muted"></p>
     </dialog>
     <dialog id="panel">
       <div class="card-title">
@@ -665,6 +680,7 @@
 
       function clearTools() {
         suspendTabs();
+        resetJobs();
         tools = [];
         currentTool = null;
         document.getElementById("toolCount").textContent = "";
@@ -811,6 +827,8 @@
         document.getElementById("toolCount").textContent =
           `工具　${tools.length}`;
         syncTabs(data.scope);
+        if (!embedded) appSession("lastServer", server);
+        refreshJobs();
         if (!tools.length) {
           currentTool = null;
           byId("content").innerHTML =
@@ -885,6 +903,12 @@
         const list = await servers();
         // Opening the workspace may resume a live session. Never spawn a saved
         // command just because the generator switched workspaces.
+        const previous = appSession("lastServer");
+        const resume = list.find((s) => s.connected && s.name === previous);
+        if (resume) {
+          await switchServer(resume.name);
+          return;
+        }
         if (mounted) {
           const live = list.find((s) => s.connected);
           if (live) await switchServer(live.name);
@@ -922,6 +946,7 @@
     </script>
     <script src="static/debug.js"></script>
     <script src="static/table.js"></script>
+    <script src="static/jobs.js"></script>
     <script src="static/workbench.js"></script>
     <script>
       if (mounted) {

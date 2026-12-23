@@ -363,59 +363,93 @@ function renderDetail(t, initial, tab) {
   }
   const cancel = button("取消", () => post("cancel", { id }));
   cancel.disabled = true;
+  tab.showResult = (row, rawResult) => {
+    summary.textContent =
+      (row.failed ? "失败" : "成功") + " · " + row.ms + " ms";
+    viewer.show(row, rawResult);
+
+    if (row.scope) {
+      const save = button("保存为用例", () => saveSnapshot(mask(row)));
+      save.id = "saveSnapshot";
+      summary.append(save);
+    }
+  };
+  async function run(background) {
+    let args;
+    try {
+      args = raw.hidden ? read() : parse();
+    } catch (e) {
+      summary.textContent = "参数有误";
+      viewer.show({
+        failed: true,
+        kind: "local",
+        result:
+          e instanceof SyntaxError
+            ? "JSON 格式不正确，请检查引号、逗号和括号。"
+            : e.message,
+      });
+      return;
+    }
+    if (background) {
+      const target = server;
+      launch.disabled = true;
+      try {
+        const response = await post("job-start", {
+          name: t.name,
+          scope: tab.scope,
+          arguments: args,
+          timeout: t.background ? 3600 : 900,
+        });
+        if (!response.ok) throw Error(response.error);
+        if (server === target && workspace?.scope === tab.scope) showJobs();
+      } finally {
+        launch.disabled = false;
+      }
+      return;
+    }
+    id = crypto.randomUUID();
+    execute.disabled = true;
+    cancel.disabled = false;
+    summary.replaceChildren();
+    viewer.reset();
+    tab.busy = true;
+    paintTabs();
+    try {
+      const { rawResult, ...row } = await invoke(
+        t.name,
+        args,
+        id,
+        tab.scope,
+        true,
+      );
+      tab.showResult(row, rawResult);
+    } finally {
+      tab.busy = false;
+      paintTabs();
+      execute.disabled = false;
+      cancel.disabled = true;
+    }
+  }
   const execute = button(
     "执行",
-    async () => {
-      let args;
-      try {
-        args = raw.hidden ? read() : parse();
-      } catch (e) {
-        summary.textContent = "参数有误";
-        viewer.show({
-          failed: true,
-          kind: "local",
-          result:
-            e instanceof SyntaxError
-              ? "JSON 格式不正确，请检查引号、逗号和括号。"
-              : e.message,
-        });
-        return;
-      }
-      id = crypto.randomUUID();
-      execute.disabled = true;
-      cancel.disabled = false;
-      summary.replaceChildren();
-      viewer.reset();
-      tab.busy = true;
-      paintTabs();
-      try {
-        const { rawResult, ...row } = await invoke(
-          t.name,
-          args,
-          id,
-          tab.scope,
-          true,
-        );
-        summary.textContent =
-          (row.failed ? "失败" : "成功") + " · " + row.ms + " ms";
-        viewer.show(row, rawResult);
-
-        if (row.scope) {
-          const save = button("保存为用例", () => saveSnapshot(mask(row)));
-          save.id = "saveSnapshot";
-          summary.append(save);
-        }
-      } finally {
-        tab.busy = false;
-        paintTabs();
-        execute.disabled = false;
-        cancel.disabled = true;
-      }
-    },
-    "primary",
+    () => run(false),
+    t.background ? "soft" : "primary",
   );
-  execute.insertAdjacentHTML("afterbegin", icon("play"));
-  byId("runBar").append(execute, cancel);
+  const launch = button(
+    "后台执行",
+    () => run(true),
+    t.background ? "primary" : "link",
+  );
+  launch.title = "可关闭标签页，稍后在后台任务查看结果";
+  execute.title = "在此等待，最长 60 秒";
+  (t.background ? launch : execute).insertAdjacentHTML(
+    "afterbegin",
+    icon("play"),
+  );
+  byId("runBar").append(
+    ...(t.background ? [launch, execute] : [execute, launch]),
+    cancel,
+  );
 }
 function replay(row) {
   if (pretty(row.args).includes("***")) throw Error("请载入并补全脱敏参数");

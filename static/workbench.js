@@ -31,6 +31,7 @@ function syncTabs(scope) {
     tools.some(
       (t) =>
         t.name === tab.tool.name &&
+        t.background === tab.tool.background &&
         pretty(t.input_schema) === pretty(tab.tool.input_schema) &&
         pretty(t.origin) === pretty(tab.tool.origin),
     ),
@@ -170,7 +171,7 @@ installFinder(() => [
 function diagnosis(row) {
   const message = String(payload(row.result) ?? "");
   const marker = message.match(
-    /\[(HTTP|ENV|NETWORK|PARAM|PLACEHOLDER|RESPONSE|SQL|PROXY)\]\s+(.+)/,
+    /\[(HTTP|ENV|NETWORK|PARAM|PLACEHOLDER|RESPONSE|SQL|PROXY|POLL)\]\s+(.+)/,
   );
   const detail = marker?.[2];
   if (row.kind === "local") return ["参数有误 · 未发送", message];
@@ -180,7 +181,8 @@ function diagnosis(row) {
       "检查服务进程和连接地址。超时后请先确认服务端是否已执行。",
     ];
   if (row.kind === "cancel")
-    return ["已取消等待", "服务端可能仍在执行，请先确认处理状态。"];
+    return ["已取消等待", message || "服务端可能仍在执行，请先确认处理状态。"];
+  if (marker?.[1] === "POLL") return ["异步任务未完成", detail, "polling"];
   if (marker?.[1] === "PROXY") return ["上游 MCP 服务异常", detail, "proxy"];
   if (marker?.[1] === "SQL") return ["数据库查询未完成", detail, "sql"];
   if (marker?.[1] === "RESPONSE")

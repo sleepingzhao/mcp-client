@@ -621,3 +621,92 @@
   margin-top: 7px;
   overflow-wrap: anywhere;
 }
+#jobsBadge {
+  margin-left: auto;
+  color: var(--second);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#jobsBadge.working,
+.jobRow[data-state="running"] .jobState {
+  color: var(--blue);
+}
+#jobPanel {
+  width: min(94vw, 580px);
+}
+.jobToolbar {
+  justify-content: space-between;
+  font-size: 13px;
+}
+#jobNotice,
+.jobMessage,
+.jobMeta {
+  color: var(--second);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#jobNotice {
+  margin: 16px 0 0;
+}
+#jobList {
+  max-height: 52vh;
+  overflow: auto;
+}
+.jobRow {
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 18px 0;
+}
+.jobRow .bar {
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+.jobInfo {
+  flex: 1;
+  min-width: 0;
+}
+.jobInfo strong {
+  font: 600 14px var(--mono);
+  overflow-wrap: anywhere;
+}
+.jobState {
+  color: var(--second);
+  font-size: 13px;
+}
+.jobRow > button {
+  min-width: 76px;
+  justify-content: center;
+}
+.jobRow[data-state="completed"] .jobState {
+  color: var(--green);
+}
+.jobRow[data-state="failed"] .jobState,
+.jobRow[data-state="timeout"] .jobState {
+  color: var(--red);
+}
+.jobRow progress {
+  accent-color: var(--blue);
+  width: 100%;
+  height: 6px;
+  display: block;
+  margin: 10px 0;
+}
+#runBar {
+  flex-wrap: wrap;
+}
+@media (max-width: 480px) {
+  .jobRow {
+    gap: 6px;
+  }
+  .jobRow .bar {
+    flex-wrap: wrap;
+  }
+  .jobRow > button {
+    min-width: 66px;
+    padding: 7px 5px;
+  }
+}

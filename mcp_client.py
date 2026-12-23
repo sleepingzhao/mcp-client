@@ -180,6 +180,8 @@ class McpClient:
                     "description": t.description or "",
                     "input_schema": t.input_schema or {},
                 }
+                if (t.meta or {}).get("mcp-generator.dev/background") is True:
+                    entry["background"] = True
                 origin = (t.meta or {}).get("mcp-generator.dev/origin")
                 if isinstance(origin, dict) and all(
                     isinstance(origin.get(k), str) and 0 < len(origin[k]) <= 128
@@ -226,16 +228,28 @@ class McpClient:
     # ---- tools 执行 ----
 
     async def call_tool(
-        self, name: str, arguments: dict[str, Any], *, include_raw=False
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        *,
+        include_raw=False,
+        on_progress=None,
     ) -> dict[str, Any]:
         """执行指定 tool, 返回结构化结果。"""
         self._ensure_connected()
 
         async def progress(value, total=None, message=None):
-            self.trace.add("progress", dict(value=value, total=total, message=message))
+            if self.trace:
+                self.trace.add(
+                    "progress", dict(value=value, total=total, message=message)
+                )
+            if on_progress:
+                await on_progress(value, total, message)
 
         result = await self.session.call_tool(
-            name, arguments, progress_callback=progress if self.trace else None
+            name,
+            arguments,
+            progress_callback=progress if self.trace or on_progress else None,
         )
 
         content_list = []
