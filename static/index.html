@@ -4,6 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>MCP Client</title>
+    <script>
+      // Resolve the palette before the first stylesheet can paint.
+      const initialTheme =
+        (window !== parent && parent.document.documentElement.dataset.theme) ||
+        localStorage.getItem("mcp_theme") ||
+        (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.dataset.theme = initialTheme;
+    </script>
     <link rel="stylesheet" href="static/shell.css" />
     <link rel="stylesheet" href="static/client.css" />
   </head>
@@ -24,6 +32,9 @@
           onclick="dismissRail()"
         ></button>
       </div>
+      <button class="nav finder-trigger" data-i="search">
+        快速查找<kbd>Ctrl K</kbd>
+      </button>
       <section id="serverControls">
         <div class="section-title">
           连接<button
@@ -103,98 +114,115 @@
           ><span id="statusBadge" role="status" class="badge off">未连接</span>
         </div>
         <div class="actions">
-          <button id="editConnection" data-i="sliders" aria-label="连接设置">
+          <button
+            hidden
+            id="editConnection"
+            data-i="sliders"
+            aria-label="连接设置"
+          >
             连接设置
           </button>
-          <button id="disconnect" data-i="close" onclick="disconnect()">
+          <button hidden id="disconnect" data-i="close" onclick="disconnect()">
             断开
           </button>
         </div>
       </header>
       <div id="errorBanner" role="alert" style="display: none"></div>
       <nav id="tabStrip" aria-label="调试标签" hidden></nav>
-      <section class="scroll"><div id="content" class="sheet"></div></section>
+      <section class="scroll">
+        <div id="content" class="sheet">
+          <div class="welcome">
+            <svg
+              class="art"
+              viewBox="0 0 260 184"
+              fill="none"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="glass" x1="0" y1="0" x2=".78" y2="1">
+                  <stop stop-color="#b4ebff" />
+                  <stop offset=".5" stop-color="#449fff" />
+                  <stop offset="1" stop-color="#154ae3" />
+                </linearGradient>
+                <linearGradient id="front" x1=".15" y1="0" x2=".95" y2="1">
+                  <stop stop-color="#65cdff" />
+                  <stop offset=".5" stop-color="#157cfa" />
+                  <stop offset="1" stop-color="#1452df" />
+                </linearGradient>
+                <linearGradient id="rim" x2="0" y2="1">
+                  <stop stop-color="white" stop-opacity=".88" />
+                  <stop offset="1" stop-color="#99cdff" stop-opacity=".3" />
+                </linearGradient>
+                <filter
+                  id="blur"
+                  x="-100%"
+                  y="-300%"
+                  width="300%"
+                  height="700%"
+                >
+                  <feGaussianBlur stdDeviation="11" />
+                </filter>
+              </defs>
+              <ellipse
+                cx="130"
+                cy="157"
+                rx="65"
+                ry="7"
+                fill="#206ae4"
+                opacity=".24"
+                filter="url(#blur)"
+              />
+              <g transform="rotate(-12 109 92)">
+                <rect
+                  x="44"
+                  y="29"
+                  width="128"
+                  height="106"
+                  rx="24"
+                  fill="url(#glass)"
+                  stroke="url(#rim)"
+                  stroke-width="2"
+                />
+                <path d="M45 60H171" stroke="white" opacity=".6" />
+                <g fill="white" opacity=".85">
+                  <circle cx="62" cy="46" r="3" />
+                  <circle cx="73" cy="46" r="3" />
+                  <circle cx="84" cy="46" r="3" />
+                </g>
+              </g>
+              <g transform="rotate(7 147 97)">
+                <rect
+                  x="76"
+                  y="47"
+                  width="139"
+                  height="108"
+                  rx="24"
+                  fill="url(#front)"
+                  stroke="url(#rim)"
+                  stroke-width="2"
+                />
+                <path
+                  d="M111 80l22 20-22 20M144 120h30"
+                  stroke="white"
+                  stroke-width="8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </g>
+            </svg>
+            <h2>连接 MCP 服务</h2>
+            <p>启动本地进程，或通过 URL 连接远程服务。</p>
+            <button class="primary" data-i="plus" onclick="newConnection()">
+              新建连接
+            </button>
+            <button class="link" onclick="toggleManagePanel()">
+              打开已保存的配置
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
-    <template id="welcome">
-      <div class="welcome">
-        <svg class="art" viewBox="0 0 260 184" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="glass" x1="0" y1="0" x2=".78" y2="1">
-              <stop stop-color="#b4ebff" />
-              <stop offset=".5" stop-color="#449fff" />
-              <stop offset="1" stop-color="#154ae3" />
-            </linearGradient>
-            <linearGradient id="front" x1=".15" y1="0" x2=".95" y2="1">
-              <stop stop-color="#65cdff" />
-              <stop offset=".5" stop-color="#157cfa" />
-              <stop offset="1" stop-color="#1452df" />
-            </linearGradient>
-            <linearGradient id="rim" x2="0" y2="1">
-              <stop stop-color="white" stop-opacity=".88" />
-              <stop offset="1" stop-color="#99cdff" stop-opacity=".3" />
-            </linearGradient>
-            <filter id="blur" x="-100%" y="-300%" width="300%" height="700%">
-              <feGaussianBlur stdDeviation="11" />
-            </filter>
-          </defs>
-          <ellipse
-            cx="130"
-            cy="157"
-            rx="65"
-            ry="7"
-            fill="#206ae4"
-            opacity=".24"
-            filter="url(#blur)"
-          />
-          <g transform="rotate(-12 109 92)">
-            <rect
-              x="44"
-              y="29"
-              width="128"
-              height="106"
-              rx="24"
-              fill="url(#glass)"
-              stroke="url(#rim)"
-              stroke-width="2"
-            />
-            <path d="M45 60H171" stroke="white" opacity=".6" />
-            <g fill="white" opacity=".85">
-              <circle cx="62" cy="46" r="3" />
-              <circle cx="73" cy="46" r="3" />
-              <circle cx="84" cy="46" r="3" />
-            </g>
-          </g>
-          <g transform="rotate(7 147 97)">
-            <rect
-              x="76"
-              y="47"
-              width="139"
-              height="108"
-              rx="24"
-              fill="url(#front)"
-              stroke="url(#rim)"
-              stroke-width="2"
-            />
-            <path
-              d="M111 80l22 20-22 20M144 120h30"
-              stroke="white"
-              stroke-width="8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </g>
-        </svg>
-        <h2>连接 MCP 服务</h2>
-        <p>启动本地进程，或通过 URL 连接远程服务。</p>
-        <button class="primary" data-i="plus" onclick="newConnection()">
-          新建连接
-        </button>
-        <button class="link" onclick="toggleManagePanel()">
-          打开已保存的配置
-        </button>
-      </div>
-    </template>
-    <dialog id="connection">
+    <dialog id="connection" data-protect-edits>
       <div class="card-title">
         <h2>连接设置</h2>
         <button data-close>关闭</button>
@@ -266,7 +294,7 @@
         </button>
       </div>
     </dialog>
-    <dialog id="managePanel">
+    <dialog id="managePanel" data-protect-edits>
       <div class="card-title">
         <h2>已保存的配置</h2>
         <button data-close>关闭</button>
@@ -333,7 +361,10 @@
       function headerInputs(keep = false) {
         const root = byId("headerVars");
         const existing = new Map(
-          Array.from(root.querySelectorAll("input"), (i) => [i.dataset.key, i]),
+          Array.from(root.querySelectorAll("input"), (i) => [
+            i.dataset.key,
+            i.value,
+          ]),
         );
         const names = new Set(
           Object.values(collectConfig().headers || {}).flatMap((v) =>
@@ -342,13 +373,14 @@
         );
         root.replaceChildren();
         for (const key of names) {
-          const field = element("label", "临时变量 · " + key, "field");
-          const input = (keep && existing.get(key)) || element("input");
-          input.type = "password";
+          const field = element("div", null, "field");
+          const label = element("label", "临时变量 · " + key);
+          const input = element("input");
           input.dataset.key = key;
-          input.autocomplete = "new-password";
+          label.htmlFor = input.id = "header-var-" + key;
+          if (keep) input.value = existing.get(key) || "";
           input.placeholder = "仅用于本次连接";
-          field.append(input);
+          field.append(label, secretField(input, key));
           root.append(field);
         }
       }
@@ -463,6 +495,7 @@
       }
 
       function setConnecting(busy) {
+        byId("connection").setAttribute("aria-busy", String(busy));
         document.getElementById("btnConnect").disabled = busy;
         document.getElementById("btnConnect").textContent = busy
           ? "连接中..."
@@ -502,12 +535,11 @@
         byId("connection").showModal();
         byId("serverKey").select();
       }
+      const welcomeView = document.querySelector(".welcome");
       function welcome() {
-        byId("content").replaceChildren(
-          byId("welcome").content.cloneNode(true),
-        );
-        decorate(byId("content"));
+        byId("content").replaceChildren(welcomeView);
       }
+
       async function openProfile(name) {
         byId("managePanel").close();
         await loadProfile(name);
@@ -831,16 +863,7 @@
       }
 
       async function init() {
-        welcome();
-        setStatus("off", "未连接");
-        const savedTheme =
-          ((embedded || inGenerator) &&
-            parent.document.documentElement.dataset.theme) ||
-          localStorage.getItem("mcp_theme") ||
-          (matchMedia("(prefers-color-scheme: dark)").matches
-            ? "dark"
-            : "light");
-        applyTheme(savedTheme);
+        applyTheme(initialTheme);
 
         if (embedded) {
           document.body.classList.add("embedded");

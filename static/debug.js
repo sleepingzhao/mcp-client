@@ -417,6 +417,7 @@ async function panel(mode) {
   const modal = byId("panel"),
     root = byId("rows");
   root.replaceChildren();
+  modal.toggleAttribute("data-protect-edits", mode === "save");
   byId("panelTitle").textContent = {
     trace: "协议日志",
     history: "调用历史",
@@ -440,20 +441,33 @@ async function panel(mode) {
   }
   if (mode === "save") return;
   if (mode === "trace") {
-    root.append(button("刷新", () => panel(mode)));
-    const data = await api("/api/trace");
-    show(
-      data.rows
-        .map(
-          (r) =>
-            new Date(r.time * 1000).toLocaleTimeString() +
-            " " +
-            r.direction +
-            " " +
-            r.message,
-        )
-        .join("\n"),
-    );
+    // Keep the output mounted while refreshing, even on a slow connection.
+    const log = element("pre", "暂无协议日志", "result");
+    log.setAttribute("role", "status");
+    const reload = button("刷新", update);
+    root.append(reload, log);
+    async function update() {
+      reload.disabled = true;
+      try {
+        const data = await api("/api/trace");
+        if (!data.ok) throw Error(data.error);
+        log.textContent =
+          data.rows
+            .map((r) =>
+              [
+                new Date(r.time * 1000).toLocaleTimeString(),
+                r.direction,
+                r.message,
+              ].join(" "),
+            )
+            .join("\n") || "暂无协议日志";
+      } catch (error) {
+        log.textContent = error.message;
+      } finally {
+        reload.disabled = false;
+      }
+    }
+    await update();
   } else if (mode === "info") {
     const status = await api("/api/status");
     show(status.info);
@@ -705,6 +719,7 @@ async function library(root) {
       const batch = selected();
       if (!confirm("向当前服务发送 " + batch.length + " 次真实调用？")) return;
       const started = performance.now();
+      bar.setAttribute("aria-busy", "true");
       let passed = 0;
       bar
         .querySelectorAll("button,select")
@@ -756,6 +771,7 @@ async function library(root) {
             " ms";
         }
       } finally {
+        bar.removeAttribute("aria-busy");
         bar
           .querySelectorAll("button,select")
           .forEach((el) => (el.disabled = false));

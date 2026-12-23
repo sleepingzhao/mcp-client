@@ -519,9 +519,6 @@
   font-size: 13px;
   margin: 10px 0;
 }
-#headerVars input {
-  margin-top: 6px;
-}
 
 #backToGenerator {
   gap: 3px;
@@ -543,5 +540,11 @@
   }
   .toolbar .crumb:has(#backToGenerator:not([hidden])) {
     gap: 2px;
+  }
+}
+@supports not (appearance: base-select) {
+  #form select,
+  #panel #suite {
+    padding-right: 38px;
   }
 }
