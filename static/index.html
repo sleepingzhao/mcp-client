@@ -235,9 +235,13 @@
             id="headers"
             rows="3"
             aria-label="请求头"
-            placeholder="名称: 值，每行一个"
+            placeholder="Authorization: Bearer ${ENV:TOKEN}"
           ></textarea>
+          <p class="hint">
+            每行一个请求头。使用 ${ENV:TOKEN} 时，保存配置只保留占位符。
+          </p>
         </details>
+        <div id="headerVars"></div>
       </div>
       <label class="check"
         ><input type="checkbox" id="retry" />掉线后自动重连一次</label
@@ -307,8 +311,31 @@
           mode === "stdio" ? "" : "none";
         document.getElementById("httpFields").style.display =
           mode === "http" ? "" : "none";
+        headerInputs();
       }
 
+      function headerInputs(keep = false) {
+        const root = byId("headerVars");
+        const existing = new Map(
+          Array.from(root.querySelectorAll("input"), (i) => [i.dataset.key, i]),
+        );
+        const names = new Set(
+          Object.values(collectConfig().headers || {}).flatMap((v) =>
+            Array.from(v.matchAll(/\$\{ENV:([A-Za-z_]\w*)\}/g), (m) => m[1]),
+          ),
+        );
+        root.replaceChildren();
+        for (const key of names) {
+          const field = element("label", "临时变量 · " + key, "field");
+          const input = (keep && existing.get(key)) || element("input");
+          input.type = "password";
+          input.dataset.key = key;
+          input.autocomplete = "new-password";
+          input.placeholder = "仅用于本次连接";
+          field.append(input);
+          root.append(field);
+        }
+      }
       function collectConfig() {
         const mode = document.getElementById("mode").value;
         const cfg = { mode };
@@ -349,6 +376,7 @@
         if (cfg.url != null) document.getElementById("url").value = cfg.url;
         if (cfg.transport)
           document.getElementById("transport").value = cfg.transport;
+        byId("headers").value = "";
         if (cfg.headers && typeof cfg.headers === "object") {
           document.getElementById("headers").value = Object.entries(cfg.headers)
             .map(([k, v]) => `${k}: ${v}`)
@@ -372,6 +400,20 @@
           }
         }
         const { mode, ...payload } = cfg;
+        if (mode === "http") {
+          const vars = Array.from(byId("headerVars").querySelectorAll("input"));
+          const missing = vars.find((i) => !i.value);
+          if (missing) {
+            if (!byId("connection").open) byId("connection").showModal();
+            byId("connectionError").textContent =
+              "请填写临时变量 " + missing.dataset.key;
+            missing.focus();
+            return;
+          }
+          payload.header_values = Object.fromEntries(
+            vars.map((i) => [i.dataset.key, i.value]),
+          );
+        }
         server = byId("serverKey").value.trim() || "default";
         const target = server;
         clearTools();
@@ -833,7 +875,10 @@
         }
         byId("connection").showModal();
       });
+      byId("headers").oninput = () => headerInputs(true);
+      byId("url").oninput = () => headerInputs();
       byId("connection").addEventListener("close", () => {
+        headerInputs();
         byId("connectionError").textContent = "";
         byId("connectionNote").textContent =
           "同名连接会重启。只运行你信任的命令。";

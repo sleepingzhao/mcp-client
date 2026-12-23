@@ -159,7 +159,7 @@ installFinder(() => [
 function diagnosis(row) {
   const message = String(payload(row.result) ?? "");
   const marker = message.match(
-    /\[(HTTP|ENV|NETWORK|PARAM|PLACEHOLDER)\]\s+(.+)/,
+    /\[(HTTP|ENV|NETWORK|PARAM|PLACEHOLDER|RESPONSE)\]\s+(.+)/,
   );
   const detail = marker?.[2];
   if (row.kind === "local") return ["参数有误 · 未发送", message];
@@ -170,6 +170,8 @@ function diagnosis(row) {
     ];
   if (row.kind === "cancel")
     return ["已取消等待", "服务端可能仍在执行，请先确认处理状态。"];
+  if (marker?.[1] === "RESPONSE")
+    return ["响应处理失败", detail, "response_path"];
   if (marker?.[1] === "ENV")
     return [
       "缺少环境变量 · 未发送 HTTP 请求",
@@ -179,7 +181,7 @@ function diagnosis(row) {
           : "") +
         detail +
         "，然后重启服务。",
-      "headers",
+      "variables",
     ];
   if (marker?.[1] === "PLACEHOLDER")
     return [
@@ -241,7 +243,7 @@ function highlighted(text, query, cls) {
   return span;
 }
 
-function jsonTree(value, query, expanded, copyPath) {
+function jsonTree(value, query, expanded, copyPath, base = "$") {
   // Limit DOM growth even for a small JSON string containing thousands of objects.
   let budget = 1800;
   function branch(v, key, path, depth, include) {
@@ -263,7 +265,7 @@ function jsonTree(value, query, expanded, copyPath) {
     name.setAttribute("aria-label", name.title);
     name.onclick = (e) => {
       e.preventDefault();
-      copyPath(path);
+      copyPath(path, v);
     };
     line.append(name);
     node.append(line);
@@ -296,7 +298,7 @@ function jsonTree(value, query, expanded, copyPath) {
     return node;
   }
   return (
-    branch(value, null, "$", 0, false) ||
+    branch(value, null, base, 0, false) ||
     element("span", "没有匹配的字段或值", "muted")
   );
 }
@@ -309,7 +311,52 @@ function createViewer(root, copy, tool) {
   search.placeholder = "搜索字段或值";
   search.setAttribute("aria-label", search.placeholder);
   notice.setAttribute("role", "status");
-  let raw, tree, original, expanded, timer;
+  let raw, tree, original, expanded, timer, focus;
+  const picked = element("div", null, "picked");
+  const selectedPath = element("code");
+  const zoom = button("只看此处", () => {
+    focus = focus ? null : selection;
+    search.value = "";
+    draw();
+  });
+  let selection;
+  const usePath = button("用于响应", () =>
+    parent.postMessage(
+      {
+        type: "mcp-edit",
+        tool: tool.name,
+        field: "response_path",
+        path: selection.path,
+      },
+      location.origin,
+    ),
+  );
+  const copyValue = button("复制值", () =>
+    write(
+      typeof selection.value === "string"
+        ? selection.value
+        : pretty(selection.value),
+      false,
+      "已复制字段值",
+    ),
+  );
+  picked.append(selectedPath, zoom, copyValue, usePath);
+  picked.hidden = true;
+  function pick(path, value) {
+    selection = { path, value };
+    selectedPath.textContent = path;
+    picked.hidden = false;
+    zoom.textContent = focus ? "完整结果" : "只看此处";
+    usePath.hidden = !(
+      embedded &&
+      window !== parent &&
+      tree &&
+      Object.hasOwn(tree, "status") &&
+      Object.hasOwn(tree, "data") &&
+      path !== "$"
+    );
+    write(path, true);
+  }
   const view = button("树形", () => {
     raw = false;
     draw();
@@ -329,12 +376,12 @@ function createViewer(root, copy, tool) {
   modes.append(view, source);
   bar.append(modes, search, fold);
   bar.hidden = true;
-  root.before(bar);
+  root.before(bar, picked);
   root.after(notice);
-  async function write(text, path = false) {
+  async function write(text, path = false, message = "已复制完整结果") {
     try {
       await navigator.clipboard.writeText(text);
-      notice.textContent = path ? "已复制 " + text : "已复制完整结果";
+      notice.textContent = path ? "已复制 " + text : message;
       clearTimeout(timer);
       timer = setTimeout(() => (notice.textContent = ""), 2300);
     } catch {
@@ -344,11 +391,14 @@ function createViewer(root, copy, tool) {
       }
     }
   }
-  copy.onclick = () => write(raw ? original : pretty(tree));
+  copy.onclick = () =>
+    write(raw ? original : pretty(focus ? focus.value : tree));
   function draw() {
     view.setAttribute("aria-pressed", String(!raw));
     source.setAttribute("aria-pressed", String(raw));
     search.hidden = fold.hidden = raw;
+    picked.hidden = raw || !selection;
+    zoom.textContent = focus ? "完整结果" : "只看此处";
     root.replaceChildren();
     root.scrollTop = 0;
     if (raw) {
@@ -360,8 +410,12 @@ function createViewer(root, copy, tool) {
     }
     try {
       root.append(
-        jsonTree(tree, search.value.trim().toLowerCase(), expanded, (path) =>
-          write(path, true),
+        jsonTree(
+          focus ? focus.value : tree,
+          search.value.trim().toLowerCase(),
+          expanded,
+          pick,
+          focus?.path,
         ),
       );
       fold.disabled = !root.querySelector("details");
@@ -387,6 +441,8 @@ function createViewer(root, copy, tool) {
   );
   search.oninput = draw;
   function reset() {
+    picked.hidden = true;
+    focus = selection = null;
     bar.hidden = copy.hidden = true;
     root.className = "result codebox";
     root.textContent = "执行中…";

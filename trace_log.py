@@ -30,18 +30,27 @@ class Trace:
         self.lock = Lock()
         self.secrets = [
             s
-            for s in [*config.headers.values(), *config.env.values()]
+            for s in [
+                *config.headers.values(),
+                *config.env.values(),
+                *config.header_values.values(),
+            ]
             if isinstance(s, str) and s
         ]
+
+    def scrub(self, text):
+        for secret in self.secrets:
+            text = text.replace(secret, "***")
+        return text
 
     def add(self, direction, message):
         if hasattr(message, "message"):
             message = message.message.model_dump(
                 mode="json", by_alias=True, exclude_none=True
             )
-        line = json.dumps(redact(message), ensure_ascii=False, default=str)
+        line = self.scrub(json.dumps(redact(message), ensure_ascii=False, default=str))
         for secret in self.secrets:
-            line = line.replace(secret, "***")
+            line = line.replace(json.dumps(secret, ensure_ascii=False)[1:-1], "***")
         with self.lock:
             self.rows.append(
                 dict(time=time.time(), direction=direction, message=line[:8192])

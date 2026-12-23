@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -48,6 +49,24 @@ class McpServerConfig:
     # 连接类型: "sse" 或 "streamable_http" (新版 streamable HTTP transport)
     transport: str = "streamable_http"
     headers: dict[str, str] = field(default_factory=dict)  # 可选, 认证头等
+    header_values: dict[str, str] = field(default_factory=dict, repr=False)
+
+    def resolved_headers(self):
+        """Substitute only explicitly supplied session values, never host secrets."""
+
+        def replace(match):
+            key = match[1]
+            value = self.header_values.get(key)
+            if not value:
+                raise ValueError(f"请填写临时变量 {key}")
+            if not value.isascii() or any(ord(c) < 32 or ord(c) == 127 for c in value):
+                raise ValueError(f"请求头变量 {key} 需要可打印的 ASCII 字符")
+            return value
+
+        return {
+            k: re.sub(r"\$\{ENV:([A-Za-z_]\w*)\}", replace, v)
+            for k, v in self.headers.items()
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -100,13 +119,15 @@ class McpClient:
         elif self.config.url:
             if self.config.transport == "sse":
                 self._read, self._write = await self._exit_stack.enter_async_context(
-                    sse_client(self.config.url, headers=self.config.headers or None)
+                    sse_client(
+                        self.config.url, headers=self.config.resolved_headers() or None
+                    )
                 )
             else:
                 # streamable_http 客户端本身不接受 headers, 通过带 headers 的
                 # httpx.AsyncClient 传入 (create_mcp_http_client 保留推荐的超时配置)
                 http_client = create_mcp_http_client(
-                    headers=self.config.headers or None
+                    headers=self.config.resolved_headers() or None
                 )
                 await self._exit_stack.enter_async_context(http_client)
                 (

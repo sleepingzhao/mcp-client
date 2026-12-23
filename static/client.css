@@ -496,3 +496,29 @@
     padding-left: 4px;
   }
 }
+.picked {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0;
+}
+.picked code {
+  margin-right: auto;
+  font: 13px var(--mono);
+  overflow-wrap: anywhere;
+  color: var(--purple);
+}
+.picked button {
+  font-size: 13px;
+  color: var(--blue);
+  padding: 5px 8px;
+}
+#headerVars label {
+  display: block;
+  font-size: 13px;
+  margin: 10px 0;
+}
+#headerVars input {
+  margin-top: 6px;
+}

@@ -175,6 +175,7 @@ def save_profile():
         return jsonify({"ok": False, "error": "config 必须是对象"}), 400
     try:
         store = _load_profiles()
+        config.pop("header_values", None)
         store["profiles"][name] = config
         _save_profiles(name, store["profiles"])
         return jsonify({"ok": True})
@@ -280,7 +281,7 @@ def connect():
     data = request.get_json(force=True)
     if not isinstance(data, dict) or bool(data.get("command")) == bool(data.get("url")):
         return dict(ok=False, error="请选择一种连接方式"), 400
-    for key in ["env", "headers"]:
+    for key in ["env", "headers", "header_values"]:
         if not isinstance(data.get(key, {}), dict) or not all(
             isinstance(v, str) for v in data.get(key, {}).values()
         ):
@@ -293,6 +294,8 @@ def connect():
                 if k in McpServerConfig.__dataclass_fields__
             }
         )
+        if config.url:
+            config.resolved_headers()
         return dict(
             ok=True,
             info=run_async(

@@ -49,7 +49,7 @@ class Connection:
             finally:
                 await self.client.close()
         except (Exception, asyncio.CancelledError) as exc:
-            self.error = redact(str(exc) or "连接中断")
+            self.error = self.trace.scrub(redact(str(exc) or "连接中断"))
         finally:
             self.ready.set()
 
