@@ -20,9 +20,12 @@ import argparse
 import asyncio
 import json
 import sys
-from typing import Any, Optional
+from typing import Optional
 
-from mcp_client import McpClient, McpServerConfig, parse_args_json
+if __package__:
+    from .mcp_client import McpClient, McpServerConfig, parse_args_json
+else:
+    from mcp_client import McpClient, McpServerConfig, parse_args_json
 
 
 def build_config(args: argparse.Namespace) -> McpServerConfig:
@@ -158,8 +161,12 @@ async def main() -> int:
         await client.close()
 
 
-if __name__ == "__main__":
+def run() -> int:
     try:
-        sys.exit(asyncio.run(main()))
+        return asyncio.run(main())
     except KeyboardInterrupt:
-        sys.exit(0)
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())

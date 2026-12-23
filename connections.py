@@ -1,16 +1,22 @@
 """One event loop, one SDK context owner per transport."""
 
+import asyncio
+import atexit
 import hashlib
 import json
-import asyncio
-from case_store import case_storage
-import atexit
 import threading
 import time
 
-from flask import Blueprint, request
-from mcp_client import McpClient
-from trace_log import Trace, redact
+from flask import Blueprint, current_app, g, request
+
+if __package__:
+    from .case_store import case_storage
+    from .mcp_client import McpClient
+    from .trace_log import Trace, redact
+else:
+    from case_store import case_storage
+    from mcp_client import McpClient
+    from trace_log import Trace, redact
 
 api = Blueprint("connections", __name__)
 _loop = None
@@ -166,10 +172,18 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
-@atexit.register
-def cleanup():
+def current_manager():
+    # The nested client blueprint explicitly selects its pool. Host-level
+    # /api routes use the temporary preview pool instead.
+    return getattr(g, "client_pool", current_app.extensions.get("mcp_preview", manager))
+
+
+def cleanup(pool):
     if _loop and _loop.is_running():
-        run_async(manager.shutdown())
+        run_async(pool.shutdown())
+
+
+atexit.register(cleanup, manager)
 
 
 @api.route("/api/<op>", methods=["GET", "POST"])
@@ -195,7 +209,7 @@ def operation(op):
             data = {}
         if not isinstance(data, dict):
             raise ValueError("需要 JSON 对象")
-        return dict(ok=True, **run_async(manager.execute(key, op, data)))
+        return dict(ok=True, **run_async(current_manager().execute(key, op, data)))
     except Exception as e:
         message = redact(str(e)) or "请求未完成"
         if isinstance(e, (ConnectionError, TimeoutError)) or message in (
@@ -216,7 +230,7 @@ def operation(op):
 @api.route("/api/cases", methods=["GET", "POST", "DELETE"])
 def cases():
     key = request.args.get("server", "default")
-    current = manager.items.get(key)
+    current = current_manager().items.get(key)
     if not current or current.task.done() or not current.ready.is_set():
         return dict(ok=False, error="请先连接服务"), 400
     try:

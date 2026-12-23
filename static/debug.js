@@ -1,6 +1,8 @@
 "use strict";
 const byId = (id) => document.getElementById(id);
-const embedded = location.pathname === "/debug";
+const embedded = ["/debug", "/client/debug"].includes(location.pathname);
+const mounted = location.pathname === "/client/";
+const inGenerator = mounted && window !== parent;
 let server = "default";
 const pretty = (v) => JSON.stringify(v, null, 2);
 function element(tag, text, cls) {
@@ -44,6 +46,15 @@ async function servers() {
       return b;
     }),
   );
+  if (inGenerator)
+    parent.postMessage(
+      {
+        type: "client-count",
+        count: data.servers.filter((s) => s.connected).length,
+      },
+      location.origin,
+    );
+  return data.servers;
 }
 async function switchServer(name) {
   server = name;
@@ -80,6 +91,7 @@ setInterval(async () => {
     const data = await api("/api/status");
     if (target !== server || data.connected) return;
     clearTools();
+    if (inGenerator) await servers();
     if (
       !embedded &&
       byId("retry").checked &&

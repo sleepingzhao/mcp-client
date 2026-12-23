@@ -23,11 +23,25 @@ import os
 import sys
 import threading
 import webbrowser
+from pathlib import Path
 from typing import Optional
 
-from connections import api, manager, run_async
-from flask import Flask, jsonify, request, send_from_directory
-from mcp_client import McpServerConfig
+from flask import (
+    Blueprint,
+    Flask,
+    current_app,
+    g,
+    jsonify,
+    request,
+    send_from_directory,
+)
+
+if __package__:
+    from .connections import api, current_manager, manager, run_async
+    from .mcp_client import McpServerConfig
+else:
+    from connections import api, current_manager, manager, run_async
+    from mcp_client import McpServerConfig
 
 
 def _frozen_base_dir() -> str:
@@ -44,26 +58,32 @@ def _static_dir() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 
-app = Flask(__name__, static_folder=_static_dir(), static_url_path="/static")
-# 关键: 关闭 jsonify 的 key 排序, 否则 profiles 的顺序会被按字母重排,
-# 导致前端"排序"功能失效
-app.json.sort_keys = False
-
-app.register_blueprint(api)
+pages = Blueprint(
+    "mcp_client", __name__, static_folder=_static_dir(), static_url_path="/static"
+)
+pages.register_blueprint(api)
 # 保存的连接配置 (含 headers 等凭据), 下次打开页面自动加载
 # 打包后存到 exe 所在目录, 便于用户持久化配置
 CONFIG_FILE = os.path.join(_frozen_base_dir(), "saved_config.json")
 
 
-@app.after_request
+@pages.after_request
 def prevent_cache(response):
-    if request.path.startswith("/api/"):
+    if "/api/" in request.path:
         response.headers["Cache-Control"] = "no-store"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     return response
 
 
-@app.before_request
+@pages.before_request
+def select_workspace():
+    if "mcp_client" in current_app.extensions:
+        g.client_pool = current_app.extensions["mcp_client"]
+    if "CLIENT_DATA_DIR" in current_app.config:
+        g.client_data_dir = Path(current_app.config["CLIENT_DATA_DIR"])
+
+
+@pages.before_request
 def csrf_protect():
     """对状态修改请求做 CSRF 防护: 校验 Origin/Referer 来自本机。
 
@@ -84,14 +104,14 @@ def csrf_protect():
     return None
 
 
-@app.route("/")
+@pages.route("/")
 def index():
-    return send_from_directory(app.static_folder, "index.html")
+    return send_from_directory(pages.static_folder, "index.html")
 
 
-@app.get("/api/current-config")
+@pages.get("/api/current-config")
 def current_config():
-    c = manager.items.get(request.args.get("server", "default"))
+    c = current_manager().items.get(request.args.get("server", "default"))
     if not c:
         return dict(ok=False)
     cfg = c.client.config
@@ -108,29 +128,35 @@ def current_config():
     )
 
 
-@app.get("/api/servers")
+@pages.get("/api/servers")
 def servers():
     return dict(
         ok=True,
         servers=[
             dict(name=k, connected=not v.task.done(), error=v.error)
-            for k, v in manager.items.copy().items()
+            for k, v in current_manager().items.copy().items()
         ],
     )
 
 
-@app.post("/api/disconnect")
+@pages.post("/api/disconnect")
 def disconnect():
-    run_async(manager.disconnect(request.args.get("server", "default")))
+    run_async(current_manager().disconnect(request.args.get("server", "default")))
     return dict(ok=True)
+
+
+def _profile_file():
+    if hasattr(g, "client_data_dir"):
+        return g.client_data_dir / "saved_config.json"
+    return Path(CONFIG_FILE)
 
 
 def _load_profiles() -> dict:
     """读取配置存储, 兼容旧版单配置格式。返回 {active, profiles:{name: config}}。"""
-    if not os.path.exists(CONFIG_FILE):
+    if not _profile_file().exists():
         return {"active": None, "profiles": {}}
     try:
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+        with open(_profile_file(), "r", encoding="utf-8") as f:
             data = json.load(f)
     except Exception:  # noqa: BLE001
         return {"active": None, "profiles": {}}
@@ -145,13 +171,15 @@ def _load_profiles() -> dict:
 
 
 def _save_profiles(active: Optional[str], profiles: dict) -> None:
-    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+    path = _profile_file()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(
             {"active": active, "profiles": profiles}, f, ensure_ascii=False, indent=2
         )
 
 
-@app.get("/api/profiles")
+@pages.get("/api/profiles")
 def get_profiles():
     """返回所有已保存的 profile 及当前激活项。"""
     try:
@@ -163,7 +191,7 @@ def get_profiles():
         return jsonify({"ok": False, "error": str(e)})
 
 
-@app.post("/api/profiles")
+@pages.post("/api/profiles")
 def save_profile():
     """保存/更新一个 profile 并设为激活项。body: {name, config}。"""
     data = request.get_json(force=True) or {}
@@ -183,7 +211,7 @@ def save_profile():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
-@app.delete("/api/profiles/<name>")
+@pages.delete("/api/profiles/<name>")
 def delete_profile(name: str):
     """删除指定 profile, 替补为删除项的下一个 (否则前一个)。"""
     try:
@@ -213,7 +241,7 @@ def delete_profile(name: str):
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
-@app.post("/api/profiles/activate")
+@pages.post("/api/profiles/activate")
 def activate_profile():
     """把指定 profile 设为激活项 (不修改配置内容)。body: {name}。"""
     data = request.get_json(force=True) or {}
@@ -230,7 +258,7 @@ def activate_profile():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
-@app.post("/api/profiles/rename")
+@pages.post("/api/profiles/rename")
 def rename_profile():
     """重命名 profile, 保持顺序。body: {old, new}。"""
     data = request.get_json(force=True) or {}
@@ -253,7 +281,7 @@ def rename_profile():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
-@app.post("/api/profiles/reorder")
+@pages.post("/api/profiles/reorder")
 def reorder_profiles():
     """按给定顺序重排 profile。body: {names: [...]}。"""
     data = request.get_json(force=True) or {}
@@ -276,7 +304,7 @@ def reorder_profiles():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
-@app.post("/api/connect")
+@pages.post("/api/connect")
 def connect():
     data = request.get_json(force=True)
     if not isinstance(data, dict) or bool(data.get("command")) == bool(data.get("url")):
@@ -299,11 +327,19 @@ def connect():
         return dict(
             ok=True,
             info=run_async(
-                manager.connect(request.args.get("server", "default"), config)
+                current_manager().connect(request.args.get("server", "default"), config)
             ),
         )
     except Exception as exc:
         return dict(ok=False, error=str(exc)), 400
+
+
+app = Flask(__name__, static_folder=None)
+app.json.sort_keys = False
+app.register_blueprint(pages)
+if __package__:
+    # Never auto-load a saved command from an arbitrary working directory.
+    app.config["CLIENT_DATA_DIR"] = Path.home() / ".mcp-client"
 
 
 def build_config_from_args(args: argparse.Namespace) -> Optional[McpServerConfig]:

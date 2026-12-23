@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcp-client-kit"
+version = "5.1.0"
+description = "Local MCP debugger with standalone web, CLI and Flask integration"
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+
+[project.scripts]
+mcp-client-web = "mcp_client_kit.web_server:main"
+mcp-client-cli = "mcp_client_kit.cli:run"
+
+[tool.setuptools]
+packages = ["mcp_client_kit"]
+package-dir = {mcp_client_kit = "."}
+include-package-data = false
+
+[tool.setuptools.package-data]
+mcp_client_kit = ["static/*.js", "static/*.css", "static/index.html"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}

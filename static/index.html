@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>MCP Client</title>
-    <link rel="stylesheet" href="/static/shell.css" />
-    <link rel="stylesheet" href="/static/client.css" />
+    <link rel="stylesheet" href="static/shell.css" />
+    <link rel="stylesheet" href="static/client.css" />
   </head>
   <body>
     <button
@@ -91,6 +91,15 @@
             title="切换侧栏"
             aria-label="切换侧栏"
           ></button
+          ><button
+            hidden
+            id="backToGenerator"
+            class="link"
+            title="返回生成器"
+            aria-label="返回生成器"
+            data-i="right"
+          >
+            <span>生成器</span></button
           ><span id="statusBadge" role="status" class="badge off">未连接</span>
         </div>
         <div class="actions">
@@ -276,7 +285,7 @@
       </div>
       <div id="rows"></div>
     </dialog>
-    <script src="/static/shell.js"></script>
+    <script src="static/shell.js"></script>
     <script>
       let tools = [];
       let currentTool = null;
@@ -285,7 +294,9 @@
       async function api(path, opts) {
         if (!path.startsWith("/api/profiles"))
           path += "?server=" + encodeURIComponent(server);
-        const res = await fetch(path, opts);
+        // The full app resolves its own /api below its mount point.
+        // Project previews always target the host's temporary service.
+        const res = await fetch(embedded ? path : "." + path, opts);
         const data = await res.json();
         return data;
       }
@@ -296,7 +307,12 @@
         const cur = root.getAttribute("data-theme") || "dark";
         const next = cur === "dark" ? "light" : "dark";
         applyTheme(next);
-        localStorage.setItem("mcp_theme", next);
+        if (inGenerator)
+          parent.postMessage(
+            { type: "client-theme", theme: next },
+            location.origin,
+          );
+        else localStorage.setItem("mcp_theme", next);
       }
 
       function applyTheme(theme) {
@@ -818,7 +834,8 @@
         welcome();
         setStatus("off", "未连接");
         const savedTheme =
-          (embedded && parent.document.documentElement.dataset.theme) ||
+          ((embedded || inGenerator) &&
+            parent.document.documentElement.dataset.theme) ||
           localStorage.getItem("mcp_theme") ||
           (matchMedia("(prefers-color-scheme: dark)").matches
             ? "dark"
@@ -831,7 +848,14 @@
 
           return;
         }
-        await servers();
+        const list = await servers();
+        // Opening the workspace may resume a live session. Never spawn a saved
+        // command just because the generator switched workspaces.
+        if (mounted) {
+          const live = list.find((s) => s.connected);
+          if (live) await switchServer(live.name);
+          return;
+        }
         const data = await api("/api/profiles");
         if (data.ok && data.active) {
           currentProfileName = data.active;
@@ -862,9 +886,42 @@
         }
       }
     </script>
-    <script src="/static/debug.js"></script>
-    <script src="/static/workbench.js"></script>
+    <script src="static/debug.js"></script>
+    <script src="static/workbench.js"></script>
     <script>
+      if (mounted) {
+        const back = byId("backToGenerator");
+        back.hidden = false;
+        back.onclick = () => {
+          if (inGenerator)
+            parent.postMessage({ type: "client-back" }, location.origin);
+          else location.assign("/");
+        };
+        if (inGenerator) {
+          window.addEventListener("message", (e) => {
+            if (e.source !== parent || e.origin !== location.origin) return;
+            if (e.data?.type === "client-show") {
+              applyTheme(e.data.theme);
+              window.focus();
+              servers();
+            }
+          });
+          document.addEventListener(
+            "keydown",
+            (e) => {
+              if (
+                e.key === "Escape" &&
+                !document.querySelector("dialog[open]") &&
+                !document.body.classList.contains("drawer")
+              ) {
+                e.preventDefault();
+                back.click();
+              }
+            },
+            true,
+          );
+        }
+      }
       byId("editConnection").addEventListener("click", async () => {
         const key = server;
         const cur = await api("/api/current-config");

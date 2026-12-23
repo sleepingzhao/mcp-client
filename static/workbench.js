@@ -111,6 +111,16 @@ function paintTabs() {
     ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 installFinder(() => [
+  ...(mounted
+    ? [
+        {
+          label: "返回生成器",
+          detail: "工作区",
+          kind: "cube",
+          run: () => byId("backToGenerator").click(),
+        },
+      ]
+    : []),
   ...tools.map((t) => ({
     label: t.name,
     keywords: t.description,

@@ -17,3 +17,8 @@ env/
 .DS_Store
 Thumbs.db
 test-cases.sqlite3*
+
+# Local package builds
+build/
+dist/
+*.egg-info/

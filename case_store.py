@@ -4,14 +4,22 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from flask import current_app, request
-from trace_log import redact
+
+from flask import current_app, g, request
+
+if __package__:
+    from .trace_log import redact
+else:
+    from trace_log import redact
 
 
 def case_storage(scope):
     path = current_app.config.get(
         "CASE_DB", Path(current_app.root_path) / "test-cases.sqlite3"
     )
+    if hasattr(g, "client_data_dir"):
+        g.client_data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = g.client_data_dir / "test-cases.sqlite3"
     with closing(sqlite3.connect(path)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("""CREATE TABLE IF NOT EXISTS snapshots (

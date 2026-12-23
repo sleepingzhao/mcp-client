@@ -522,3 +522,26 @@
 #headerVars input {
   margin-top: 6px;
 }
+
+#backToGenerator {
+  gap: 3px;
+  color: var(--blue);
+  padding-inline: 4px 10px;
+}
+#backToGenerator .ico {
+  transform: rotate(180deg);
+}
+#statusBadge {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .toolbar #backToGenerator {
+    padding-inline: 3px;
+  }
+  .toolbar .crumb:has(#backToGenerator:not([hidden])) {
+    gap: 2px;
+  }
+}

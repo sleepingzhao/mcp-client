@@ -112,3 +112,13 @@ python cli.py --call read_file --args-json '{"path": "README.md"}' \
 - 使用同级第 05 版生成器调试 HTTP 工具时，在原始业务结果的树中选择字段，再点「用于响应」。检查生成器里的路径和保留字段，点「应用并调试」后手动执行。
 - Web 客户端的 HTTP / SSE 请求头可写成 `Authorization: Bearer ${ENV:TOKEN}`。在自动出现的「临时变量」输入框填写值。连接时只替换显式填写的值，不读取宿主机环境。保存的配置保留占位符，重新连接时需要再次提供临时值。直接写到请求头里的明文仍会随配置保存。
 - 「原始」和工具响应可能包含上游主动返回的业务数据。分享前请检查。独立 CLI 和 Web 客户端仍可单独运行，依赖没有增加。
+
+## 5.1 · 在生成器里使用完整 Client
+
+保持两个 5.1 仓库同级，进入 `mcp-server-generator`，用生成器的 Python 环境运行 `python app.py`。在侧栏打开「MCP Client」。两边复用这份客户端代码，只启动一个 Web 进程。按 Esc 或点左上角「生成器」可以返回编辑，当前页面内的标签、输入和结果会保留。需要释放连接时请先点「断开」。
+
+- 集成模式在 `/client/` 下提供页面和 API。打开时只恢复已在线的连接，已保存的命令需要手动选择。连接配置与用例存放在生成器的 `instance/client/` 下，与临时调试分开。
+- 独立使用仍可直接运行 `python web_server.py` 或 `python cli.py --help`。源码模式沿用原有的配置路径，运行依赖仍为 Flask 和 MCP SDK。
+- 也可以在本仓库运行 `python -m pip install .`，之后使用 `mcp-client-web` 或 `mcp-client-cli`。安装包的独立 Web 入口将本地数据放在用户目录的 `.mcp-client/` 下。若要在另一台机器使用，可用 `python -m pip wheel --no-deps . -w dist` 构建 wheel，将它安装到目标 Python 环境。所需依赖仍须安装。
+
+保存的配置和用例未加密。只运行可信的命令，只在本机开放 Web 界面。生成器侧栏的「版本演示」提供 5.1 操作回放。
