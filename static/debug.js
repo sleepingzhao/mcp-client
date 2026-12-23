@@ -69,6 +69,7 @@ async function switchServer(name) {
 async function disconnect() {
   const target = server;
   await post("disconnect");
+  sessions.delete(target);
   if (target === server) clearTools();
   await servers();
 }
@@ -254,14 +255,14 @@ function mask(v) {
       )
     : v;
 }
-async function invoke(name, args, id, scope) {
+async function invoke(name, args, id, scope, raw = false) {
   const start = performance.now(),
     key = server;
   let data;
   try {
-    data = await post("call", { name, arguments: args, id, scope });
+    data = await post("call", { name, arguments: args, id, scope, raw });
   } catch (e) {
-    data = { error: e.message };
+    data = { error: e.message, kind: "connection" };
   }
   const record = {
     scope: data.scope,
@@ -270,14 +271,15 @@ async function invoke(name, args, id, scope) {
     args,
     time: new Date().toLocaleString(),
     ms: Math.round(performance.now() - start),
+    kind: data.kind,
     failed: !data.ok || data.result?.isError,
     result: data.result ?? data.error,
   };
   historyRows.unshift(mask(record));
   historyRows.length = Math.min(historyRows.length, 60);
-  return record;
+  return { ...record, rawResult: data.rawResult };
 }
-function renderDetail(t, initial) {
+function renderDetail(t, initial, tab) {
   const schema = t.input_schema || {};
   byId("content").innerHTML = `
   <div class="hero"><span class="emblem">${icon("static")}</span><div class="heading"><h2 id="title"></h2><p id="description"></p></div></div>
@@ -285,7 +287,7 @@ function renderDetail(t, initial) {
   <div id="form"></div><textarea aria-label="JSON 参数" id="raw" rows="7" hidden></textarea>
   <div class="bar" id="runBar"></div></section>
   <section class="block output"><div class="section-title"><h2>执行结果</h2><div id="summary" class="bar"></div><button id="copyResult" class="icon" aria-label="复制结果" title="复制结果">${icon("copy")}</button></div>
-  <pre class="result" id="result">尚未执行</pre></section>`;
+  <div class="result codebox" id="result">尚未执行</div></section>`;
   byId("title").textContent = t.name;
   byId("description").textContent = t.description;
   const raw = byId("raw"),
@@ -327,14 +329,12 @@ function renderDetail(t, initial) {
     }),
     button("JSON", json),
   );
-  const copy = byId("copyResult");
-  copy.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(result.textContent);
-      copy.textContent = "已复制";
-      setTimeout(() => (copy.innerHTML = icon("copy")), 1200);
-    } catch {
-      getSelection().selectAllChildren(result);
+  const viewer = createViewer(result, byId("copyResult"), t);
+  tab.onRestart = () => {
+    if (!tab.busy) {
+      viewer.reset();
+      result.textContent = "配置已更新，请确认参数后执行";
+      summary.replaceChildren();
     }
   };
   if (initial) {
@@ -351,30 +351,43 @@ function renderDetail(t, initial) {
         args = raw.hidden ? read() : parse();
       } catch (e) {
         summary.textContent = "参数有误";
-        result.textContent = e.message;
-        result.className = "result err-text";
+        viewer.show({
+          failed: true,
+          kind: "local",
+          result:
+            e instanceof SyntaxError
+              ? "JSON 格式不正确，请检查引号、逗号和括号。"
+              : e.message,
+        });
         return;
       }
       id = crypto.randomUUID();
       execute.disabled = true;
       cancel.disabled = false;
       summary.replaceChildren();
-      result.className = "result";
-      result.textContent = "执行中…";
+      viewer.reset();
+      tab.busy = true;
+      paintTabs();
       try {
-        const row = await invoke(t.name, args, id);
+        const { rawResult, ...row } = await invoke(
+          t.name,
+          args,
+          id,
+          tab.scope,
+          true,
+        );
         summary.textContent =
           (row.failed ? "失败" : "成功") + " · " + row.ms + " ms";
-        const payloadText = pretty(payload(row.result)) ?? "";
-        result.innerHTML = tintJSON(payloadText);
+        viewer.show(row, rawResult);
 
         if (row.scope) {
           const save = button("保存为用例", () => saveSnapshot(mask(row)));
           save.id = "saveSnapshot";
           summary.append(save);
         }
-        result.className = "result" + (row.failed ? " err-text" : "");
       } finally {
+        tab.busy = false;
+        paintTabs();
         execute.disabled = false;
         cancel.disabled = true;
       }
@@ -488,9 +501,7 @@ async function panel(mode) {
             const tool = tools.find((t) => t.name === row.name);
             if (!tool) throw Error("工具不存在");
             modal.close();
-            currentTool = tool;
-            renderToolList();
-            renderDetail(tool, row.args);
+            openTab(tool, row.args, true);
           }),
           button("重放", async () => {
             await replay(row);
@@ -796,9 +807,7 @@ async function library(root) {
           const t = tools.find((t) => t.name === item.name);
           if (!t) throw Error("当前服务无此工具");
           byId("panel").close();
-          currentTool = t;
-          renderToolList();
-          renderDetail(t, item.args);
+          openTab(t, item.args, true);
         }),
         button("删除", async () => {
           if (confirm("删除「" + item.title + "」？")) {

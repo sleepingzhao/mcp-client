@@ -185,7 +185,9 @@ class McpClient:
 
     # ---- tools 执行 ----
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], *, include_raw=False
+    ) -> dict[str, Any]:
         """执行指定 tool, 返回结构化结果。"""
         self._ensure_connected()
 
@@ -216,6 +218,15 @@ class McpClient:
                 content_list.append({"type": item.type, "data": str(item)})
 
         return {
+            **(
+                {
+                    "rawResult": result.model_dump(
+                        mode="json", by_alias=True, exclude_unset=True
+                    )
+                }
+                if include_raw
+                else {}
+            ),
             "isError": bool(result.is_error),
             "content": content_list,
             "structuredContent": result.structured_content,

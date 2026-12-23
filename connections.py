@@ -127,13 +127,17 @@ class ConnectionManager:
 
         async def invoke():
             if op == "tools":
-                return dict(tools=await client.list_tools())
+                return dict(scope=c.scope, tools=await client.list_tools())
             if op == "call":
                 if not data.get("name"):
                     raise ValueError("缺少工具名")
-                return dict(
-                    scope=c.scope, result=await client.call_tool(data["name"], args)
+                result = await client.call_tool(
+                    data["name"], args, include_raw=data.get("raw") is True
                 )
+                if "rawResult" in result:
+                    raw = result.pop("rawResult")
+                    return dict(scope=c.scope, result=result, rawResult=raw)
+                return dict(scope=c.scope, result=result)
             actions = {
                 "resources": lambda: client.session.list_resources(),
                 "read": lambda: client.session.read_resource(data["uri"]),
@@ -193,7 +197,20 @@ def operation(op):
             raise ValueError("需要 JSON 对象")
         return dict(ok=True, **run_async(manager.execute(key, op, data)))
     except Exception as e:
-        return dict(ok=False, error=redact(str(e))), 400
+        message = redact(str(e)) or "请求未完成"
+        if isinstance(e, (ConnectionError, TimeoutError)) or message in (
+            "未连接",
+            "目标服务已变化，请重新加载",
+            "请求超时",
+        ):
+            kind = "connection"
+        elif message.startswith("已取消"):
+            kind = "cancel"
+        elif message in ("缺少工具名", "arguments 必须是对象", "需要 JSON 对象"):
+            kind = "params"
+        else:
+            kind = "protocol"
+        return dict(ok=False, error=message, kind=kind), 400
 
 
 @api.route("/api/cases", methods=["GET", "POST", "DELETE"])

@@ -343,3 +343,156 @@
     max-width: calc(100% - 64px);
   }
 }
+#tabStrip {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+  padding: 9px 28px;
+  overflow: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--line);
+}
+#tabStrip span {
+  display: flex;
+  align-items: center;
+  flex: none;
+  border-radius: 9px;
+  color: var(--second);
+}
+#tabStrip span.current {
+  background: var(--selection);
+  color: var(--blue);
+}
+#tabStrip span button {
+  display: block;
+  color: inherit;
+  max-width: 22ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  padding: 5px 10px;
+  min-height: 30px;
+}
+#tabStrip span button + button {
+  font-size: 16px;
+  padding: 0 9px;
+}
+#tabStrip > .icon {
+  flex: none;
+}
+.viewBar,
+.viewModes {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.viewBar {
+  margin: 12px 0;
+  gap: 10px;
+}
+.viewModes {
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 3px;
+}
+.viewBar button {
+  font-size: 13px;
+  padding: 5px 11px;
+  min-height: 28px;
+  color: var(--second);
+}
+.viewBar button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 4px #0001;
+}
+.viewBar input {
+  padding: 7px 12px;
+  width: min(215px, 40%);
+  margin-left: auto;
+  font-size: 13px;
+}
+#result {
+  max-height: 55vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#result pre {
+  margin: 0;
+}
+#result .leaf {
+  cursor: pointer;
+  font: 14px/1.85 var(--mono);
+  white-space: pre-wrap;
+}
+#result div.leaf {
+  padding-left: 16px;
+  cursor: auto;
+}
+#result .branch .branch {
+  margin-left: 15px;
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+}
+#result .path {
+  display: inline;
+  min-height: 0;
+  font: inherit;
+  padding: 0;
+  background: none;
+  white-space: pre-wrap;
+  text-align: left;
+}
+#result .path:hover {
+  text-decoration: underline;
+}
+#result mark {
+  background: #ffdf86;
+  color: #492d02;
+  border-radius: 3px;
+}
+.pathNotice {
+  display: block;
+  color: var(--blue);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+}
+.failure p {
+  color: var(--second);
+  margin: 6px 0;
+}
+.failure summary {
+  font-size: 13px;
+  color: var(--second);
+  cursor: pointer;
+}
+.failure button {
+  padding-left: 0;
+  color: var(--blue);
+}
+@media (max-width: 760px) {
+  #tabStrip {
+    padding: 6px 12px;
+  }
+  .viewBar {
+    gap: 4px;
+  }
+  .viewBar button {
+    padding: 5px 7px;
+  }
+  .viewBar input {
+    flex: 1;
+    min-width: 92px;
+  }
+  #result {
+    padding: 14px;
+  }
+  #result .branch .branch {
+    margin-left: 4px;
+    padding-left: 4px;
+  }
+}

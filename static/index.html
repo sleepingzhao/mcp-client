@@ -103,6 +103,7 @@
         </div>
       </header>
       <div id="errorBanner" role="alert" style="display: none"></div>
+      <nav id="tabStrip" aria-label="调试标签" hidden></nav>
       <section class="scroll"><div id="content" class="sheet"></div></section>
     </main>
     <template id="welcome">
@@ -573,6 +574,7 @@
       }
 
       function clearTools() {
+        suspendTabs();
         tools = [];
         currentTool = null;
         document.getElementById("toolCount").textContent = "";
@@ -718,16 +720,12 @@
         tools = data.tools || [];
         document.getElementById("toolCount").textContent =
           `工具　${tools.length}`;
-        renderToolList();
+        syncTabs(data.scope);
         if (!tools.length) {
           currentTool = null;
           byId("content").innerHTML =
             '<h2>服务已连接</h2><p class="muted">此服务没有提供工具，可在侧栏查看服务能力。</p>';
-        } else if (
-          !currentTool ||
-          !tools.some((t) => t.name === currentTool.name)
-        )
-          selectTool(tools[0]);
+        }
       }
 
       function renderToolList() {
@@ -746,11 +744,7 @@
       }
 
       function selectTool(t) {
-        dismissRail();
-        document.querySelector(".scroll").scrollTop = 0;
-        currentTool = t;
-        renderToolList();
-        renderDetail(t);
+        openTab(t);
       }
 
       function setStatus(cls, text) {
@@ -827,6 +821,7 @@
       }
     </script>
     <script src="/static/debug.js"></script>
+    <script src="/static/workbench.js"></script>
     <script>
       byId("editConnection").addEventListener("click", async () => {
         const key = server;

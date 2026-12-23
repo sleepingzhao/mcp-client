@@ -35,6 +35,25 @@ class Tests(unittest.TestCase):
         r = self.c.post("/api/call?server=beta", json=dict(name="echo")).json
         self.assertEqual(r["result"]["content"][0]["text"], "beta")
 
+    def test_workbench_scope_and_raw_response(self):
+        self.connect()
+        scope = self.c.post("/api/tools").json["scope"]
+        self.assertTrue(scope)
+        call = dict(name="echo", scope=scope)
+        result = self.c.post("/api/call", json=call).json
+        self.assertNotIn("rawResult", result)
+        full = self.c.post("/api/call", json={**call, "raw": True}).json
+        self.assertEqual(full["result"], result["result"])
+        self.assertEqual(full["rawResult"]["content"][0]["text"], "default")
+        self.assertFalse(full["rawResult"]["isError"])
+        for change, kind in [
+            ({"scope": "expired"}, "connection"),
+            ({"arguments": []}, "params"),
+        ]:
+            err = self.c.post("/api/call", json={**call, **change}).json
+            self.assertFalse(err["ok"])
+            self.assertEqual(err["kind"], kind)
+
     def test_protocol(self):
         self.connect()
         self.assertEqual(
@@ -75,6 +94,7 @@ class Tests(unittest.TestCase):
                 self.c.post("/api/cancel", json=dict(id="pending")).json["ok"]
             )
             self.assertIn("取消", req.result(3).json["error"])
+            self.assertEqual(req.result().json["kind"], "cancel")
         self.assertTrue(self.c.get("/api/status").json["connected"])
 
     def test_validation(self):
