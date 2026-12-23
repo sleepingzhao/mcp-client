@@ -16,3 +16,4 @@ env/
 .mypy_cache/
 .DS_Store
 Thumbs.db
+test-cases.sqlite3*

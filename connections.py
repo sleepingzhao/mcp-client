@@ -1,6 +1,9 @@
 """One event loop, one SDK context owner per transport."""
 
+import hashlib
+import json
 import asyncio
+from case_store import case_storage
 import atexit
 import threading
 import time
@@ -24,7 +27,11 @@ def run_async(coro):
 
 
 class Connection:
-    def __init__(self, config):
+    def __init__(self, config, identity=None):
+        target = identity or [config.command, config.args, config.url, config.transport]
+        self.scope = hashlib.sha256(
+            json.dumps(target, sort_keys=True).encode()
+        ).hexdigest()
         self.trace = Trace(config)
         self.client = McpClient(config, self.trace)
         self.ready = asyncio.Event()
@@ -60,12 +67,12 @@ class ConnectionManager:
         self.items = {}
         self.lock = asyncio.Lock()
 
-    async def connect(self, key, config):
+    async def connect(self, key, config, identity=None):
         async with self.lock:
             await self.remove(key)
             if len(self.items) >= 16:
                 raise ValueError("最多 16 个连接")
-            c = self.items[key] = Connection(config)
+            c = self.items[key] = Connection(config, identity)
         try:
             await asyncio.wait_for(c.ready.wait(), 20)
         except asyncio.TimeoutError:
@@ -108,6 +115,8 @@ class ConnectionManager:
                 raise ValueError("请求已结束")
             task.cancel()
             return {}
+        if data.get("scope") and data["scope"] != c.scope:
+            raise ValueError("目标服务已变化，请重新加载")
         args = data.get("arguments", {})
         if not isinstance(args, dict):
             raise ValueError("arguments 必须是对象")
@@ -122,7 +131,9 @@ class ConnectionManager:
             if op == "call":
                 if not data.get("name"):
                     raise ValueError("缺少工具名")
-                return dict(result=await client.call_tool(data["name"], args))
+                return dict(
+                    scope=c.scope, result=await client.call_tool(data["name"], args)
+                )
             actions = {
                 "resources": lambda: client.session.list_resources(),
                 "read": lambda: client.session.read_resource(data["uri"]),
@@ -183,3 +194,22 @@ def operation(op):
         return dict(ok=True, **run_async(manager.execute(key, op, data)))
     except Exception as e:
         return dict(ok=False, error=redact(str(e))), 400
+
+
+@api.route("/api/cases", methods=["GET", "POST", "DELETE"])
+def cases():
+    key = request.args.get("server", "default")
+    current = manager.items.get(key)
+    if not current or current.task.done() or not current.ready.is_set():
+        return dict(ok=False, error="请先连接服务"), 400
+    try:
+        if (
+            request.method != "GET"
+            and request.headers.get("X-MCP-Scope") != current.scope
+        ):
+            return dict(ok=False, error="连接已切换，请重新打开用例库"), 409
+        return dict(
+            scope=current.scope, **case_storage(json.dumps([key, current.scope]))
+        )
+    except (ValueError, TypeError, KeyError) as exc:
+        return dict(ok=False, error=str(exc)), 400

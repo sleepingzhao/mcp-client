@@ -141,6 +141,25 @@
   #servers button{max-width:100%;overflow:hidden;text-overflow:ellipsis}
   .activeServer{color:var(--ok);border-color:currentColor}
   @media(max-width:680px){main{display:block;overflow:auto}.sidebar{width:100%}.content{padding:10px}}
+
+  #suite,.snapshot {background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:9px;padding:10px 14px}
+  .snapshot {margin:12px 0;padding:16px}
+  .snapshot summary,.verdict {font-size:13px;cursor:pointer}
+  .snapshot summary,.suiteReport {color:var(--muted)}
+  .suiteReport {padding:12px 0;font-size:14px}
+  .changeLine {display:flex;gap:22px;padding:10px;margin:10px 0;background:var(--error-bg);font-size:14px;flex-wrap:wrap;overflow-wrap:anywhere}
+  .changeLine strong {color:var(--err)}
+  #panel {max-height:90vh;padding:18px 24px}
+  #panel h3 {margin:10px 0}
+  #panel .result{max-height:30vh;overflow:auto}
+  .field input[aria-invalid=true]{border-color:var(--err)}
+  .nested{border-color:var(--accent2)}
+  .nested .field{margin-top:6px}
+  .embedded .sidebar{width:220px;min-width:160px}
+  .embedded .content{padding:12px}
+  .embedded .card{padding:12px;margin-bottom:10px}
+  .embedded .card h2{margin:0}
+  .embedded .card p{margin:6px 0}
 </style>
 </head>
 <body>
@@ -156,7 +175,8 @@
     </div>
   </div>
   <button class="icon-btn" id="btnTheme" onclick="toggleTheme()" title="切换明暗主题">🌙</button>
-  <button onclick="panel('history')">历史与测试</button>
+  <button onclick="panel('history')">调用历史</button>
+  <button onclick="panel('library')">用例库</button>
   <button onclick="panel('trace')">协议日志</button>
   <button onclick="panel('info')">服务能力</button>
   <button id="btnRefresh" onclick="refreshTools()" disabled>刷新</button>
