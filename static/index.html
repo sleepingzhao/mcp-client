@@ -87,6 +87,9 @@
         服务能力
       </button>
       <footer>
+        <button class="nav" data-dialog="cliGuide" data-i="command">
+          CLI 接入
+        </button>
         <button
           class="nav"
           id="btnTheme"
@@ -95,6 +98,51 @@
         ></button>
       </footer>
     </aside>
+    <dialog id="cliGuide" aria-labelledby="cliTitle">
+      <div class="card-title">
+        <h2 id="cliTitle">CLI 接入</h2>
+        <button data-close>关闭</button>
+      </div>
+      <p>在仓库的上级目录运行。已安装可跳过第一步。</p>
+      <div class="cliLines">
+        <div>
+          <span>安装</span><code>python -m pip install ./mcp-client</code
+          ><button
+            class="icon"
+            data-i="copy"
+            aria-label="复制安装命令"
+            title="复制命令"
+          ></button>
+        </div>
+        <div>
+          <span>列出工具</span
+          ><code
+            >mcp-client-cli --list --json --command python --
+            demo/server.py</code
+          ><button
+            class="icon"
+            data-i="copy"
+            aria-label="复制列出工具命令"
+            title="复制命令"
+          ></button>
+        </div>
+        <div>
+          <span>调用示例</span
+          ><code
+            >mcp-client-cli --call greet --args-json '{"name":"Lin"}' --json
+            --command python -- demo/server.py</code
+          ><button
+            class="icon"
+            data-i="copy"
+            aria-label="复制调用示例命令"
+            title="复制命令"
+          ></button>
+        </div>
+      </div>
+      <p class="tiny" role="status">
+        示例使用 Generator 生成的 demo 项目。可替换脚本路径、工具名和参数。
+      </p>
+    </dialog>
     <main>
       <header class="toolbar">
         <div class="crumb">

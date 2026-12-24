@@ -1,16 +1,44 @@
-# MCP 客户端 (Python)
+# MCP Client
 
-连接 MCP Server、解析并执行其 Tools 的工具集，提供 **CLI** 和 **Web 页面** 两种使用方式。
+在本机连接、检查和调用 MCP 服务。CLI 适合自己的 AI 编程助手或脚本，Web 界面适合多连接调试、查看后台任务和对比结果。支持 stdio、Streamable HTTP 和 SSE，客户端可独立使用。
 
-支持两种传输：
-- **stdio**：本地启动 MCP 服务进程（`npx` / `uvx` / `python` 等）
-- **HTTP/SSE**：连接远程端点（`streamable_http` 或 `sse`）
+## 快速开始
 
-## 安装
+需要 Python 3.10+。在已激活的虚拟环境中，进入本仓库运行以下命令。示例使用仓库自带的模拟服务，无需其他项目或真实凭据。
 
 ```bash
-pip install -r requirements.txt
+python -m pip install .
+mcp-client-cli --list --json --command python -- tests/fixture.py demo
+mcp-client-cli --call echo --args-json '{"n":1}' --json --command python -- tests/fixture.py demo
+mcp-client-web
 ```
+
+示例返回 `demo`。浏览器打开 http://127.0.0.1:5000 ，左侧「CLI 接入」有三条可复制的命令。安装版独立 Web 数据位于用户目录的 `.mcp-client/`。若直接运行源码，执行 `python -m pip install -r requirements.txt`，用 `python cli.py` 和 `python web_server.py` 代替两个命令。
+
+## 给 AI 助手或脚本使用
+
+一次性调用指定 `--json`，从标准输出读取单个 JSON 对象。所有客户端选项都放在分隔符 `--` 之前，后面仅放服务进程的参数。
+
+| 操作 | 输出 |
+| --- | --- |
+| `--list --json` | `ok` 和 `tools`，每项含名称、描述和 `input_schema` |
+| `--call NAME --json` | `ok` 和 `result`，包括 `isError`、`content`、`structuredContent` |
+| `--args-json -` 或 `--args-file PATH` | 从标准输入或 UTF-8 文件读取一个 JSON 对象 |
+| `--timeout 120` | 单次操作含连接的等待上限，默认 60 秒，可选 1–3600 秒 |
+
+退出码 `0` 表示成功，`1` 表示连接、超时或工具失败，`2` 表示参数或输入错误。工具报错时检查 `result.isError` 和 `result.content`，其他错误检查 `error`。JSON 模式下的调用参数需要严格的 JSON 对象。超时后先确认业务端状态，避免重复提交。后台任务和连接历史由 Web 进程维护，CLI 一次性调用完成后关闭连接。
+
+### 调用 Generator 生成的服务
+
+可选安装 [MCP Server Generator](https://github.com/sleepingzhao/mcp-server-generator)。两个仓库放在同一父目录，在父目录执行以下命令。
+
+```bash
+python -m pip install ./mcp-server-generator ./mcp-client
+mcp-generate --example | mcp-generate - -o demo --json
+mcp-client-cli --call greet --args-json '{"name":"Lin"}' --json --command python -- demo/server.py
+```
+
+将 `demo/server.py` 替换为自己的 stdio 服务脚本即可。先审查服务代码并安装对应依赖，只启动可信命令。若服务使用独立虚拟环境，将 `--command python` 换成该环境的 Python 绝对路径。业务参数和结果可能敏感，优先使用标准输入，避免把凭据放入命令历史。
 
 ## 文件说明
 
@@ -69,8 +97,8 @@ python cli.py --call read_file --args-json '{"path": "README.md"}' \
 
 ## 说明
 
-- 基于官方 `mcp` Python SDK（新版 JSON-RPC 协议，2025-06-18 之后）。
-- Web 后端用独立 `asyncio` 事件循环管理多个并发的 MCP 会话（`run_async`）。
+- 基于官方 MCP Python SDK，连接时自动协商协议版本。
+- Web 后端用独立的事件循环管理多个并发 MCP 会话。
 
 ## 多服务调试
 
@@ -118,7 +146,7 @@ python cli.py --call read_file --args-json '{"path": "README.md"}' \
 将两个同版仓库放在同一父目录下，进入 `mcp-server-generator`，用生成器的 Python 环境运行 `python app.py`。在侧栏打开「MCP Client」。两边复用这份客户端代码，只启动一个 Web 进程。按 Esc 或点左上角「生成器」可以返回编辑，当前页面内的标签、输入和结果会保留。需要释放连接时请先点「断开」。
 
 - 集成模式在 `/client/` 下提供页面和 API。打开时只恢复已在线的连接，已保存的命令需要手动选择。连接配置与用例存放在生成器的 `instance/client/` 下，与临时调试分开。
-- 独立使用仍可直接运行 `python web_server.py` 或 `python cli.py --help`。源码模式沿用原有的配置路径，运行依赖仍为 Flask 和 MCP SDK。
+- 独立使用仍可直接运行 `python web_server.py` 或 `python cli.py --help`。源码模式沿用原有的配置路径，运行依赖见 requirements.txt。
 - 也可以在本仓库运行 `python -m pip install .`，之后使用 `mcp-client-web` 或 `mcp-client-cli`。安装包的独立 Web 入口将本地数据放在用户目录的 `.mcp-client/` 下。若要在另一台机器使用，可用 `python -m pip wheel --no-deps . -w dist` 构建 wheel，将它安装到目标 Python 环境。所需依赖仍须安装。
 
 保存的配置和用例未加密。只运行可信的命令，只在本机开放 Web 界面。生成器侧栏的「版本演示」提供各版操作回放。
@@ -143,7 +171,7 @@ python cli.py --call read_file --args-json '{"path": "README.md"}' \
 
 ## 5.4 · 聚合服务调试
 
-连接 Generator 5.4 生成的 MCP 服务后，Client 将按上游服务别名分组显示工具。详情页展示上游别名和原始工具名。按 Ctrl / ⌘ + K 可搜索原名、别名或对外工具名。没有来源信息的普通服务保持原有列表。来源信息由服务在工具 `_meta` 中声明，仅供识别。
+连接 Generator 5.4 或更新版本生成的 MCP 服务后，Client 将按上游服务别名分组显示工具。详情页展示上游别名和原始工具名。按 Ctrl / ⌘ + K 可搜索原名、别名或对外工具名。没有来源信息的普通服务保持原有列表。来源信息由服务在工具 `_meta` 中声明，仅供识别。
 
 Client 会读取分页工具目录，并在重复游标时提示异常。上游连接异常时可在生成器调试窗口点「返回配置」，检查相应服务。调用超时后，请核实上游是否已执行再重试。独立 Client 无需安装生成器。
 

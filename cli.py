@@ -20,7 +20,9 @@ import argparse
 import asyncio
 import json
 import sys
-from typing import Optional
+from pathlib import Path
+
+import anyio
 
 if __package__:
     from .mcp_client import McpClient, McpServerConfig, parse_args_json
@@ -32,33 +34,14 @@ def build_config(args: argparse.Namespace) -> McpServerConfig:
     # argparse.REMAINDER 会把 `--` 分隔符本身也收进 args.args, 需剥掉再传给 server
     server_args = args.args[1:] if args.args and args.args[0] == "--" else args.args
     if args.command:
-        return McpServerConfig(command=args.command, args=server_args, env=dict(args.env or []))
+        return McpServerConfig(
+            command=args.command, args=server_args, env=dict(args.env or [])
+        )
     if args.url:
-        return McpServerConfig(url=args.url, transport=args.transport, headers=dict(args.headers or []))
+        return McpServerConfig(
+            url=args.url, transport=args.transport, headers=dict(args.headers or [])
+        )
     raise SystemExit("错误: 必须提供 --command 或 --url. 详见 --help")
-
-
-async def do_list(client: McpClient) -> int:
-    tools = await client.list_tools()
-    if not tools:
-        print("没有发现任何 tools")
-        return 0
-    print(f"共 {len(tools)} 个 tools:\n")
-    for t in tools:
-        print(client.describe_tool(t))
-        print()
-    return 0
-
-
-async def do_call(client: McpClient, name: str, args_json: Optional[str]) -> int:
-    try:
-        arguments = parse_args_json(args_json or "")
-    except ValueError as e:
-        print(f"参数解析失败: {e}", file=sys.stderr)
-        return 1
-    result = await client.call_tool(name, arguments)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 1 if result["isError"] else 0
 
 
 async def interactive(client: McpClient) -> int:
@@ -89,7 +72,9 @@ async def interactive(client: McpClient) -> int:
             else:
                 print(f"共 {len(tools)} 个 tools:")
                 for t in tools:
-                    print(f"  - {t['name']}: {(t['description'] or '').splitlines()[0] if t['description'] else '(无描述)'}")
+                    print(
+                        f"  - {t['name']}: {(t['description'] or '').splitlines()[0] if t['description'] else '(无描述)'}"
+                    )
         elif cmd == "desc":
             if len(parts) < 2:
                 print("用法: desc <name>")
@@ -123,49 +108,162 @@ async def interactive(client: McpClient) -> int:
     return 0
 
 
-async def main() -> int:
-    parser = argparse.ArgumentParser(
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
+def arguments(argv):
+    parser = Parser(
+        allow_abbrev=False,
         description="MCP 客户端: 连接 MCP server, 解析并执行 tools",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     # 连接配置
-    parser.add_argument("--command", help="stdio: MCP server 启动命令 (如 npx/uvx/python)")
-    parser.add_argument("--url", help="HTTP/SSE: MCP endpoint URL")
-    parser.add_argument("--transport", default="streamable_http",
-                        choices=["streamable_http", "sse"],
-                        help="--url 的连接类型")
-    parser.add_argument("--env", action="append", nargs=2, metavar=("KEY", "VALUE"),
-                        help="stdio 环境变量, 可多次使用")
-    parser.add_argument("--header", action="append", nargs=2, metavar=("KEY", "VALUE"),
-                        dest="headers", help="HTTP 请求头, 可多次使用")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--command", help="stdio: MCP server 启动命令 (如 npx/uvx/python)"
+    )
+    source.add_argument("--url", help="HTTP/SSE: MCP endpoint URL")
+    parser.add_argument(
+        "--transport",
+        default="streamable_http",
+        choices=["streamable_http", "sse"],
+        help="--url 的连接类型",
+    )
+    parser.add_argument(
+        "--env",
+        action="append",
+        nargs=2,
+        metavar=("KEY", "VALUE"),
+        help="stdio 环境变量, 可多次使用",
+    )
+    parser.add_argument(
+        "--header",
+        action="append",
+        nargs=2,
+        metavar=("KEY", "VALUE"),
+        dest="headers",
+        help="HTTP 请求头, 可多次使用",
+    )
     # 动作
-    parser.add_argument("--list", action="store_true", help="列出所有 tools 后退出")
-    parser.add_argument("--call", metavar="NAME", help="执行指定 tool 后退出")
-    parser.add_argument("--args-json", metavar="JSON", help="配合 --call 传入的参数 JSON")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--list", action="store_true", help="列出所有 tools 后退出")
+    action.add_argument("--call", metavar="NAME", help="执行指定 tool 后退出")
+    parser.add_argument(
+        "--json", action="store_true", help="输出一条机器可读的 JSON 结果"
+    )
+    parser.add_argument(
+        "--timeout", type=int, help="一次性操作总超时秒数，含连接，默认 60"
+    )
+    data = parser.add_mutually_exclusive_group()
+    data.add_argument(
+        "--args-json", metavar="JSON", help="调用参数，- 表示从标准输入读取"
+    )
+    data.add_argument("--args-file", type=Path, help="从 UTF-8 JSON 文件读取参数")
     # MCP server 启动参数 (跟在 -- 之后)
-    parser.add_argument("args", nargs=argparse.REMAINDER, help="-- 之后的 MCP server 启动参数")
+    parser.add_argument(
+        "args", nargs=argparse.REMAINDER, help="-- 之后的 MCP server 启动参数"
+    )
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if not (args.command or args.url):
+        parser.error("请指定非空的 --command 或 --url")
+    if args.call is not None and not args.call.strip():
+        parser.error("工具名不能为空")
+    if not args.list and not args.call and (args.json or args.timeout is not None):
+        parser.error("--json 和 --timeout 需要 --list 或 --call")
+    if args.timeout is not None and not 1 <= args.timeout <= 3600:
+        parser.error("--timeout 范围为 1–3600 秒")
+    if not args.call and (args.args_file or args.args_json is not None):
+        parser.error("调用参数仅用于 --call")
+    if args.url and (args.env or args.args) or args.command and args.headers:
+        parser.error("--env 和启动参数仅适用于 stdio，--header 仅适用于远程连接")
+    return args
 
-    config = build_config(args)
-    client = McpClient(config)
 
-    await client.connect()
+def read_arguments(args):
+    if args.args_file:
+        raw = args.args_file.read_text(encoding="utf-8-sig")
+    elif args.args_json == "-":
+        raw = sys.stdin.buffer.read().decode("utf-8-sig")
+    elif args.args_json is None:
+        return {}
+    elif not args.json:
+        return parse_args_json(args.args_json)
+    else:
+        raw = args.args_json
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("调用参数必须是 JSON 对象")
+    json.dumps(data, allow_nan=False)
+    return data
+
+
+async def session(args, params):
+    client = McpClient(build_config(args))
     try:
+        await client.connect()
         if args.list:
-            return await do_list(client)
+            tools = await client.list_tools()
+            if args.json:
+                return {"ok": True, "tools": tools}
+            print(f"共 {len(tools)} 个 tools:\n" if tools else "没有发现任何 tools")
+            for tool in tools:
+                print(client.describe_tool(tool), end="\n\n")
+            return None
         if args.call:
-            return await do_call(client, args.call, args.args_json)
-        return await interactive(client)
+            result = await client.call_tool(args.call, params)
+            return {"ok": not result["isError"], "result": result}
+        await interactive(client)
+        return None
     finally:
         await client.close()
 
 
-def run() -> int:
+async def main(args, params):
+    if not args.call and not args.list:
+        return await session(args, params)
+    with anyio.fail_after(args.timeout or 60):
+        return await session(args, params)
+
+
+def run(argv=None) -> int:
+    if argv is None and hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+        # Keep piped output UTF-8 even on systems with a different console code page.
+        sys.stdout.reconfigure(encoding="utf-8")
+    argv = sys.argv[1:] if argv is None else argv
+    flags = argv[: argv.index("--")] if "--" in argv else argv
     try:
-        return asyncio.run(main())
-    except KeyboardInterrupt:
-        return 0
+        args = arguments(argv)
+        params = read_arguments(args)
+    except (ValueError, OSError, RecursionError) as exc:
+        report = {"ok": False, "error": str(exc)}
+        code = 2
+    else:
+        try:
+            report = asyncio.run(main(args, params))
+            if report is None:
+                return 0
+            code = 0 if report["ok"] else 1
+        except KeyboardInterrupt:
+            return 130
+        except TimeoutError:
+            report = {"ok": False, "error": "等待超时，请核对服务端状态后再重试"}
+            code = 1
+        except Exception as exc:
+            report = {
+                "ok": False,
+                "error": f"连接或调用失败 ({type(exc).__name__})，请检查服务和传输配置",
+            }
+            code = 1
+    if "--json" in flags:
+        print(json.dumps(report, ensure_ascii=False))
+    elif "error" in report:
+        print(report["error"], file=sys.stderr)
+    else:
+        print(json.dumps(report["result"], ensure_ascii=False, indent=2))
+    return code
 
 
 if __name__ == "__main__":
