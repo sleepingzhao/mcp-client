@@ -2,6 +2,8 @@
 
 在本机连接、检查和调用 MCP 服务。CLI 适合自己的 AI 编程助手或脚本，Web 界面适合多连接调试、查看后台任务和对比结果。支持 stdio、Streamable HTTP 和 SSE，客户端可独立使用。
 
+[下载桌面版](https://github.com/sleepingzhao/mcp-client/releases/latest) · [桌面试打包与正式发布](RELEASING.md)
+
 ## 快速开始
 
 需要 Python 3.10+。在已激活的虚拟环境中，进入本仓库运行以下命令。示例使用仓库自带的模拟服务，无需其他项目或真实凭据。
