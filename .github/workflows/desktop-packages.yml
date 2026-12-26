@@ -12,6 +12,6 @@ jobs:
     # The shared workflow restricts write access to the tag-only publish job.
     permissions:
       contents: write
-    uses: sleepingzhao/mcp-server-generator/.github/workflows/desktop-packages.yml@ea1c392acc9771d9140da4b4877527ae738be3c5
+    uses: sleepingzhao/mcp-server-generator/.github/workflows/desktop-packages.yml@b539d56f56160547adb511a32eb2e9b42733d51d
     with:
-      tools_sha: 'ea1c392acc9771d9140da4b4877527ae738be3c5'
+      tools_sha: 'b539d56f56160547adb511a32eb2e9b42733d51d'
