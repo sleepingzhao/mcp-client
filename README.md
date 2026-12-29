@@ -1,5 +1,7 @@
 # MCP Client
 
+**桌面版：MCP Client**（macOS Apple Silicon / Windows x64）。解压即可使用，也可以继续使用原 CLI。 [下载发布版](https://github.com/sleepingzhao/mcp-client/releases/latest)
+
 在本机连接、检查和调用 MCP 服务。CLI 适合自己的 AI 编程助手或脚本，Web 界面适合多连接调试、查看后台任务和对比结果。支持 stdio、Streamable HTTP 和 SSE，客户端可独立使用。
 
 [下载桌面版](https://github.com/sleepingzhao/mcp-client/releases/latest) · [桌面试打包与正式发布](RELEASING.md)
